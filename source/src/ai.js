@@ -44,23 +44,23 @@ export async function audioWav(file){
   for(let i=0;i<d.length;i++)out.setInt16(44+i*2,clamp(d[i],-1,1)*32767,true);
   return new Blob([out],{type:"audio/wav"});
 }
-export async function grabFrames(url,dur,onProg,maxN=32){
+export async function grabFrames(url,dur,onProg,maxN=32,land=false){
   // кадры ролика для ИИ: равномерно по всей длине, 270x480
   const v=document.createElement("video");v.muted=true;v.playsInline=true;v.preload="auto";v.src=url;
   await new Promise((r,j)=>{v.onloadeddata=r;v.onerror=()=>j(new Error("кадры не читаются"))});
-  const n=Math.min(maxN,Math.max(4,Math.ceil(dur/1.0))),c=document.createElement("canvas");c.width=270;c.height=480;const g=c.getContext("2d");
+  const n=Math.min(maxN,Math.max(4,Math.ceil(dur/1.0))),c=document.createElement("canvas");const FW=land?480:270,FH=land?270:480;c.width=FW;c.height=FH;const g=c.getContext("2d");
   const out=[];
   for(let i=0;i<n;i++){
     const t=Math.min(dur-0.05,(i+0.5)*dur/n);
     await new Promise(r=>{v.onseeked=r;v.currentTime=t});
-    const vw=v.videoWidth,vh=v.videoHeight,sc=Math.max(270/vw,480/vh);g.drawImage(v,(270-vw*sc)/2,(480-vh*sc)/2,vw*sc,vh*sc);
+    const vw=v.videoWidth,vh=v.videoHeight,sc=Math.max(FW/vw,FH/vh);g.drawImage(v,(FW-vw*sc)/2,(FH-vh*sc)/2,vw*sc,vh*sc);
     out.push({t,data:c.toDataURL("image/jpeg",.6).split(",")[1]});
     onProg&&onProg(i+1,n);
   }
   v.removeAttribute("src");v.load();
   return out;
 }
-export const ANALYZE_PROMPT=(D,frames)=>`Разбери ролик для монтажёра. Приложены звук (${D.toFixed(1)} с) и кадры с временем: ${frames.map(f=>f.t.toFixed(1)).join(", ")} с. Кадры уменьшены в 4 раза: все координаты давай в холсте 1080x1920 (умножай на 4).
+export const ANALYZE_PROMPT=(D,frames,land)=>`Разбери ролик для монтажёра. Приложены звук (${D.toFixed(1)} с) и кадры с временем: ${frames.map(f=>f.t.toFixed(1)).join(", ")} с. Кадры уменьшены в 4 раза: все координаты давай в холсте ${land?'1920x1080 (горизонтальное видео)':'1080x1920'} (умножай на 4).
 Верни ТОЛЬКО JSON:
 {"title":"о чём ролик, 2-4 слова","lang":"язык речи","summary":"2-3 предложения: о чём ролик, кто говорит, тон",
 "words":[{"w":"слово","s":сек,"e":сек}],
@@ -148,3 +148,8 @@ export async function askClaudeChat({system,messages,model,max_tokens},onWait){
   throw new Error("Claude не ответил вовремя");
 }
 export function extractCode(t){const m=String(t).match(/```(?:js|javascript)?\s*\n([\s\S]*?)```/);return m?m[1]:(/function\s+draw\s*\(/.test(t)?t:null)}
+
+// горизонтальное видео: поправка к подсказке графики
+export const LAND_NOTE=`
+
+ВАЖНО: ЭТО ГОРИЗОНТАЛЬНОЕ ВИДЕО 1920×1080, не вертикальный рилс. k.W=1920, k.H=1080. Все координаты и зоны выше, рассчитанные на 1080×1920, пересчитай под горизонтальный кадр: рабочая зона текста x 80…1840, y 70…840; низ кадра y 860…1010 занят субтитрами, туда ничего не ставь. Лицо обходи так же по k.face(t).`;

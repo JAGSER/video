@@ -1,7 +1,7 @@
 import React from 'react';
 import {AbsoluteFill, Sequence, useCurrentFrame, useVideoConfig, spring, interpolate} from 'remotion';
 import {Video, Audio} from '@remotion/media';
-import {makeK, compile, drawFrame} from './overlay.js';
+import {makeK, compile, drawFrame, setFrame} from './overlay.js';
 import {Intro, Transitions, camBoost} from './fx.jsx';
 
 export const FPS = 30;
@@ -171,6 +171,7 @@ const compiled = new Map();
 function getOverlay(ov) {
   if (!ov || !ov.code) return null;
   const key = ov.code.length + ':' + ov.code.slice(-200) + ':' + (ov.lib || '').length;
+  setFrame(ov.brief && ov.brief.W, ov.brief && ov.brief.H);
   let c = compiled.get(key);
   if (!c) { try { c = {fns: compile(ov.lib, ov.code), rt: makeK(ov.brief)}; } catch (e) { c = {err: String(e && e.message || e)}; } compiled.set(key, c); }
   return c;
@@ -178,20 +179,22 @@ function getOverlay(ov) {
 function Overlay({ov, srcT}) {
   const ref = React.useRef(null);
   const c = getOverlay(ov);
-  React.useLayoutEffect(() => { const cv = ref.current; if (!cv || !c || !c.fns) return; drawFrame(cv.getContext('2d'), c.rt, c.fns, srcT); });
+  const OW = (ov && ov.brief && ov.brief.W) || 1080, OH = (ov && ov.brief && ov.brief.H) || 1920;
+  React.useLayoutEffect(() => { const cv = ref.current; if (!cv || !c || !c.fns) return; setFrame(OW, OH); drawFrame(cv.getContext('2d'), c.rt, c.fns, srcT); });
   if (!c || !c.fns) return null;
-  return <canvas ref={ref} width={1080} height={1920} style={{position: 'absolute', left: 0, top: 0, width: 1080, height: 1920}}/>;
+  return <canvas ref={ref} width={OW} height={OH} style={{position: 'absolute', left: 0, top: 0, width: OW, height: OH}}/>;
 }
 
 // ===== субтитры =====
 const SUB_FONT = {fontFamily: FONTS.b, fontWeight: 900};
-function Subs({chunks, style, theme = {}}) {
+function Subs({chunks, style, theme = {}, pos, size = 1}) {
   const AC = theme.accent || '#FFD43B', TX = theme.subText || '#fff', ST = theme.subStroke || '#000';
-  const f = useCurrentFrame(), {fps} = useVideoConfig(), T = f / fps;
+  const f = useCurrentFrame(), {fps, width, height} = useVideoConfig(), T = f / fps;
   if (style == 'off') return null;
+  const top = Math.round(height * (pos != null ? pos : (width > height ? 0.8 : 0.72))), Z = size || 1;
   const c = chunks.find((c) => T >= c.s && T < c.e); if (!c) return null;
   let idx = -1; c.forEach((w, i) => { if (T >= w.os) idx = i; });
-  const wrap = (children, extra = {}) => <div style={{position: 'absolute', left: 40, right: 40, top: 1380, display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '0 22px', ...extra}}>{children}</div>;
+  const wrap = (children, extra = {}) => <div style={{position: 'absolute', left: 40, right: 40, top, display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '0 22px', transform: `scale(${Z})`, transformOrigin: 'center top', ...extra}}>{children}</div>;
   if (style == 'pop') { const w = c[Math.max(0, idx)]; const s = spring({frame: Math.round((T - w.os) * fps), fps, config: {damping: 10, stiffness: 220}}); return wrap(<div style={{...SUB_FONT, fontSize: 110, color: idx % 2 ? TX : AC, textShadow: outline(ST, 7), transform: `scale(${0.5 + 0.5 * s}) rotate(${idx % 2 ? 3 : -3}deg)`}}>{w.w.toUpperCase()}</div>); }
   if (style == 'type') { const vis = c.filter((w) => T >= w.os); return wrap(<div style={{fontFamily: FONTS.m, fontWeight: 700, fontSize: 58, color: '#fff', background: 'rgba(0,0,0,.82)', padding: '10px 26px', borderRadius: 18}}>{vis.map((w) => w.w).join(' ')}</div>); }
   return wrap(c.map((w, i) => {
@@ -215,20 +218,20 @@ function camAt(T, segIdx, inserts, jumpZoom) {
   return {z, x, y};
 }
 
-export const Montage = ({src, segs = [], inserts = [], chunks = [], subStyle = 'karaoke', jumpZoom = true, outDur = 1, theme = {}, overlay = null, soundUrl = null, intro = null, trans = null, etype = null}) => {
-  const f = useCurrentFrame(), {fps} = useVideoConfig(), T = f / fps;
+export const Montage = ({src, segs = [], inserts = [], chunks = [], subStyle = 'karaoke', subPos = null, subSize = 1, jumpZoom = true, outDur = 1, theme = {}, overlay = null, soundUrl = null, intro = null, trans = null, etype = null}) => {
+  const f = useCurrentFrame(), {fps, width, height} = useVideoConfig(), T = f / fps;
   let segIdx = 0; segs.forEach((g, i) => { if (T >= g.o) segIdx = i; });
   const cam = camAt(T, segIdx, inserts, jumpZoom && etype != 'cinema' && etype != 'calm'); cam.z *= camBoost(T, segs, etype) || 1;
   const g0 = segs[segIdx]; const srcT = g0 ? g0.s + Math.max(0, Math.min(T - g0.o, g0.e - g0.s)) : T;
   return <AbsoluteFill style={{background: '#000', overflow: 'hidden'}}>
-    <AbsoluteFill style={{transform: `translate(${cam.x}px,${cam.y}px) scale(${cam.z})`, transformOrigin: '540px 800px'}}>
+    <AbsoluteFill style={{transform: `translate(${cam.x}px,${cam.y}px) scale(${cam.z})`, transformOrigin: `${width / 2}px ${height * 0.42}px`}}>
       {src ? segs.map((g, i) => <Sequence key={i + ':' + g.s} from={Math.round(g.o * fps)} durationInFrames={Math.max(1, Math.round((g.e - g.s) * fps))} premountFor={15}>
         <Video src={src} trimBefore={Math.round(g.s * fps)} objectFit="cover" style={{width: '100%', height: '100%'}}/>
       </Sequence>) : null}
     </AbsoluteFill>
     {trans || etype ? <Transitions segs={segs} trans={trans} etype={etype}/> : null}
     <Overlay ov={overlay} srcT={srcT}/>
-    <Subs chunks={chunks} style={subStyle} theme={theme}/>
+    <Subs chunks={chunks} style={subStyle} theme={theme} pos={subPos} size={subSize}/>
     {inserts.map((n) => <Sequence key={n.id} from={Math.round(n.o * fps)} durationInFrames={Math.max(1, Math.round(n.d * fps))} layout="none">
       <Insert n={n} src={src}/>
       {n.sfx == 'pop' || n.sfx == 'thud' ? <Audio src={n.sfx == 'pop' ? 'a/pop.wav' : 'a/thud.wav'} volume={n.sfx == 'thud' ? 0.35 : 0.22}/> : null}

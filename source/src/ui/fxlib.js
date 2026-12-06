@@ -1,4 +1,4 @@
-// Анимации событий монтажа (выбор Юрия), рисуются на canvas по настоящим данным ролика
+// Анимации событий и процессов монтажа, рисуются на canvas по настоящим данным ролика
 const L='#C6FF3D',B='#3D8BFF',V='#8B6CFF',P='#FF4FA3',O='#FF7A1A',R='#FF4545',BGC='#0E0E16',GR='#2C2C44',CL=[L,B,V,P,O];
 let PH=['Привет всем','Сегодня покажу','как монтировать','прямо голосом','за минуту'];
 let DUR=[8,10,12,9,9];const T=2.4,SLOW=1.55;
@@ -15,7 +15,7 @@ function txt(s,x,y,sz,col,al,wt){fnt(sz,wt);c.fillStyle=col;c.textAlign=al||'cen
 function A(a,f){if(a<=0)return;c.save();c.globalAlpha*=Math.min(1,a);f();c.restore()}
 const cw=(s,sz)=>tw(s,sz||13)+22;
 function chip(s,x,y,col,o){o=o||{};const sz=o.sz||13,h=o.h||24,w=o.w!=null?o.w:cw(s,sz);const a=o.a==null?1:cl(o.a);if(a<=0||w<=0)return w;c.save();c.globalAlpha*=a;c.translate(x,y);if(o.r)c.rotate(o.r);const s0=o.s==null?1:o.s;c.scale(s0*(o.sx||1),s0*(o.sy||1));rr(-w/2,-h/2,w,h,h/2);c.fillStyle=o.dim?'#262638':col;if(o.lift)sh(o.lift);c.fill();nosh();if(o.prog>0){c.save();c.clip();c.fillStyle='rgba(255,255,255,.35)';c.fillRect(-w/2,-h/2,w*o.prog,h);c.restore()}if(o.ol){c.lineWidth=2.5;c.strokeStyle=o.ol;c.stroke()}const ta=o.ta==null?1:o.ta;if(ta>0){c.save();c.globalAlpha*=ta;c.beginPath();c.rect(-w/2+4,-h/2,w-8,h);c.clip();txt(s,0,1,sz,o.dim?'#8a8aa4':(o.tc||BGC));c.restore()}c.restore();return w}
-function vid(x,y,w,h,o){o=o||{};c.save();if(o.a!=null)c.globalAlpha*=o.a;const r=Math.min(12,w*.1);rr(x,y,w,h,r);c.fillStyle='#1B1B2C';c.fill();c.save();rr(x,y,w,h,r);c.clip();const VW=VID&&(VID.videoWidth||VID.naturalWidth),VH=VID&&(VID.videoHeight||VID.naturalHeight);if(!o.tint&&VW&&(VID.readyState==null||VID.readyState>=2)){const sc=Math.max(w/VW,h/VH),dw=VW*sc,dh=VH*sc;try{c.drawImage(VID,x+(w-dw)/2,y+(h-dh)/2,dw,dh)}catch(e){}}else{c.fillStyle=o.tint||'#2A2A48';c.fillRect(x,y,w,h*.58);c.fillStyle=o.pc||'#52527F';const fx=x+w*(o.fx||.5);c.beginPath();c.arc(fx,y+h*.4,w*.15,0,7);c.fill();c.beginPath();c.ellipse(fx,y+h*.84,w*.38,h*.21,0,0,7);c.fill()}if(o.inner)o.inner();if(o.prog!=null){c.fillStyle='rgba(255,255,255,.16)';c.fillRect(x,y+h-3,w,3);c.fillStyle=L;c.fillRect(x,y+h-3,w*cl(o.prog),3)}c.restore();c.lineWidth=1.5;c.strokeStyle=o.edge||'rgba(255,255,255,.14)';rr(x,y,w,h,r);c.stroke();c.restore()}
+function vid(x,y,w,h,o){o=o||{};c.save();if(o.a!=null)c.globalAlpha*=o.a;const r=Math.min(12,w*.1);rr(x,y,w,h,r);c.fillStyle='#1B1B2C';c.fill();c.save();rr(x,y,w,h,r);c.clip();const VW=VID&&(VID.videoWidth||VID.naturalWidth||VID.width),VH=VID&&(VID.videoHeight||VID.naturalHeight||VID.height);if(!o.tint&&VW&&(VID.readyState==null||VID.readyState>=2)){const sc=Math.max(w/VW,h/VH),dw=VW*sc,dh=VH*sc;try{c.drawImage(VID,x+(w-dw)/2,y+(h-dh)/2,dw,dh)}catch(e){}}else{c.fillStyle=o.tint||'#2A2A48';c.fillRect(x,y,w,h*.58);c.fillStyle=o.pc||'#52527F';const fx=x+w*(o.fx||.5);c.beginPath();c.arc(fx,y+h*.4,w*.15,0,7);c.fill();c.beginPath();c.ellipse(fx,y+h*.84,w*.38,h*.21,0,0,7);c.fill()}if(o.inner)o.inner();if(o.prog!=null){c.fillStyle='rgba(255,255,255,.16)';c.fillRect(x,y+h-3,w,3);c.fillStyle=L;c.fillRect(x,y+h-3,w*cl(o.prog),3)}c.restore();c.lineWidth=1.5;c.strokeStyle=o.edge||'rgba(255,255,255,.14)';rr(x,y,w,h,r);c.stroke();c.restore()}
 const SV={x:90,y:12,w:120,h:213},MV={x:115,y:10,w:70,h:124},BV={x:75,y:10,w:150,h:267};
 const face=v=>({x:v.x+v.w/2,y:v.y+v.h*.4,r:v.w*.15});
 function bar(x,y,w,h,col,o){o=o||{};if(w<=.6)return;c.save();if(o.a!=null)c.globalAlpha*=cl(o.a);rr(x,y,w,h,Math.min(o.rad||6,w/2));c.fillStyle=o.dim?'#30304a':col;if(o.lift)sh(o.lift);c.fill();nosh();if(o.ol){c.lineWidth=2.5;c.strokeStyle=o.ol;c.stroke()}if(o.lab&&w>14)txt(o.lab,x+w/2,y+h/2+1,o.ls||11,o.dim?'#8a8aa4':BGC);c.restore()}
@@ -84,11 +84,48 @@ FX.export=(t,a)=>{const fill=cl(D.prog||0);vid(MV.x,MV.y,MV.w,MV.h,{prog:fill});
 /* 15 Воспроизведение: лента фраз (по настоящему времени) */
 FX.idle=(t,a)=>{const all=D.all||[],n=all.length;if(!n)return;const ai=Math.max(0,Math.min(n-1,D.ai||0)),fr=cl(D.af||0),e=io(cl(fr/.18));vid(MV.x,MV.y,MV.w,MV.h,{prog:D.p||0});for(let j=-3;j<=3;j++){const i=ai+j;if(i<0||i>=n)continue;const d=j-(1-e)*0;const dd=j+(1-e)*1,y=250+dd*40,ad=Math.abs(dd);if(ad>3)continue;chip(all[i],150,y,CL[i%5],{s:lp(1.3,1,cl(ad)),dim:ad>.6,a:1-ad/3.2})}};
 
-
 function note(x,y,sx,sy,col,lab){c.save();c.translate(x,y);c.scale(sx||1,sy||1);const w=tw(lab,12)+34;rr(-w/2,-13,w,26,13);c.fillStyle=col||O;c.fill();c.strokeStyle=BGC;c.lineWidth=2;for(let i=0;i<3;i++){const h=[6,11,7][i];c.beginPath();c.moveTo(-w/2+11+i*4,-h/2);c.lineTo(-w/2+11+i*4,h/2);c.stroke()}txt(lab,8,1,12,BGC);c.restore()}
 /* 11 Звук: звуки по склейкам (моменты и названия из звуковой дорожки графики) */
 FX.sounds=t=>{vid(SV.x,SV.y,SV.w,SV.h,{prog:k(t,.06,1)});const S=lay(DUR,14,286,3);S.forEach((s,i)=>bar(s.x,262,s.w,30,s.c,{lab:s.w>14?String(i+1):''}));const L2=(D.list||[]).slice(0,6),cols=[O,P,V,B,L,O];const hp=k(t,.06,1),hx=14+272*hp;L2.forEach((sd,i)=>{const x=14+272*cl(sd.f),tt=.06+cl(sd.f),p=k(t,tt,.16),sq=k(t,tt+.16,.12);if(p<=0)return;const y=lp(170,240-(i%2)*26,i2(p));note(x,y,1+.18*sn(sq),1-.18*sn(sq),cols[i],sd.n);if(p>=1){c.save();c.strokeStyle=cols[i];c.lineWidth=2;c.beginPath();c.moveTo(x,y+13);c.lineTo(x,262);c.stroke();c.restore()}});if(hp<1)head(hx,262,30);A(k(t,1.1,.2),()=>txt('звуков: '+(D.n||L2.length),150,330,14,L))};
 
+
+/* ===== экраны процессов (идут, пока ИИ работает) ===== */
+const STG=(y,lab,st,col)=>{c.save();if(st==2){c.fillStyle=L;c.beginPath();c.arc(22,y,7,0,7);c.fill();c.strokeStyle=BGC;c.lineWidth=2;c.beginPath();c.moveTo(18.5,y);c.lineTo(21,y+2.5);c.lineTo(25.5,y-2.5);c.stroke()}else if(st==1){c.strokeStyle=L;c.lineWidth=2;c.beginPath();c.arc(22,y,6.5,AB*6%6.283,AB*6%6.283+4.2);c.stroke()}else{c.strokeStyle='#3A3A46';c.lineWidth=2;c.beginPath();c.arc(22,y,6.5,0,7);c.stroke()}txt(lab,36,y+1,11,st==2?'#fff':st==1?L:'#6a6a80','left',700);c.restore()};
+/* разбор ролика: настоящие кадры, волна звука, паузы и смены сцен */
+FX.analyze=(t,a)=>{AB=a;const fr=D.frames||[],dur=D.dur||1,land=D.land,fw=land?58:30,fh=land?33:54,gap=3;
+ const scanning=fr.length&&D.scanT<dur-1.3;const th=scanning?D.scanT:((a*.12)%1)*dur;
+ // плёнка кадров
+ const y0=8;c.save();c.beginPath();c.rect(0,y0-4,300,fh+22);c.clip();
+ let hi=0;for(let i=0;i<fr.length;i++)if(fr[i].t<=th)hi=i+cl((th-fr[i].t)/Math.max(.01,((fr[i+1]||{t:fr[i].t+1}).t-fr[i].t)));
+ for(let i=0;i<fr.length;i++){const x=150+(i-hi)*(fw+gap)-fw/2;if(x<-fw||x>300)continue;const f=fr[i];try{c.save();rr(x,y0+8,fw,fh,4);c.clip();c.drawImage(f.img,x,y0+8,fw,fh);c.restore()}catch(e){c.restore()}if(f.cut){c.fillStyle=L;c.fillRect(x-gap/2-1.5,y0+2,3,fh+12);txt('сцена',x-1,y0+fh+16,8,L)}}
+ c.restore();c.fillStyle=L;c.fillRect(149,y0+2,2,fh+12);
+ // волна звука
+ const wy=y0+fh+64,wh=52,pk=D.peaks;if(pk&&pk.length){const N=pk.length,hx=14+272*cl(th/dur);for(let i=0;i<N;i+=2){const x=14+272*i/N,h=Math.max(1.5,pk[i]*wh),past=x<hx;c.fillStyle=past?(pk[i]<.12?'#3a3a52':'#8B6CFF'):'#2a2a3a';c.fillRect(x,wy-h/2,1.3,h)}(D.pauses||[]).forEach(p=>{const x0=14+272*p.s/dur,x1=14+272*p.e/dur;if(x0>hx)return;c.save();c.globalAlpha=.85;hatch(x0,wy-wh/2,Math.min(x1,hx)-x0,wh,.6);c.restore();c.fillStyle='#fff';c.fillRect(x0-.6,wy-wh/2-4,1.2,wh+8)});c.fillStyle=L;c.fillRect(hx-1,wy-wh/2-8,2,wh+16)}else{for(let i=0;i<60;i++){const h=6+14*Math.abs(Math.sin(a*5+i*.7));c.fillStyle='#2a2a3a';c.fillRect(14+i*4.6,wy-h/2,2,h)}txt('достаю звук…',150,wy+wh/2+10,10,'#6a6a80',null,600)}
+ txt('звук',14,wy-wh/2-12,10,'#8a8aa0','left',700);if(pk)txt('пауз: '+(D.pauses||[]).length,286,wy-wh/2-12,10,'#8a8aa0','right',700);
+ // куски речи между паузами падают в список
+ const segs=[];if(pk){let a0=0;(D.pauses||[]).forEach(p=>{if(p.s-a0>.3)segs.push({s:a0,e:p.s});a0=p.e});if(dur-a0>.3)segs.push({s:a0,e:dur})}
+ const ly=wy+wh/2+26;const done=segs.filter(s=>s.e<=th||!scanning&&D.peaks);const show=done.slice(-4);
+ show.forEach((s,k)=>{const i=segs.indexOf(s),p=cl((th-s.e)/(dur*.05+.2)),e=bk(scanning?p:1,1.5),y=ly+k*22,x=14+272*((s.s+s.e)/2/dur);chip('фраза '+(i+1)+' · '+(s.e-s.s).toFixed(1)+' с',lp(x,150,ex(scanning?p:1)),lp(wy,y,e),CL[i%5],{h:18,sz:10,s:lp(.5,1,e)})});
+ // этапы
+ const sy=318,el=D.el||0,gem=!!(D.stage&&/Gemini/.test(D.stage));STG(sy,'Кадры: '+fr.length+(D.cuts&&D.cuts.length?' · смен сцены: '+D.cuts.length:''),fr.length?(scanning?1:2):1);STG(sy+20,'Звук и паузы',pk?2:1);STG(sy+40,'Речь, слова, лицо (Gemini)',gem?1:0);STG(sy+60,'Графика (Claude)',0)};
+/* Claude рисует: лента фраз едет под кистью, к каждой фразе примеряются элементы */
+FX.design=(t,a)=>{AB=a;const ph=D.ph||[],el=D.el||0;const land=D.land;const vw=land?124:62,vh=land?70:110;vid(150-vw/2,6,vw,vh,{});
+ if(!ph.length){txt('Claude рисует графику',150,200,14,L);return}
+ const ws=ph.map(p=>Math.max(70,Math.min(160,tw(cutT(p.text,22),10)+18))),tot=ws.reduce((x,y)=>x+y+6,0);const off=(el*36)%tot;const ty=250;let x=150-off,cur=-1;
+ const kinds=['плашка','акцент','рисунок','стикер','подпись','стрелка'];
+ for(let r=0;r<3;r++)ph.forEach((p,i)=>{const w=ws[i];if(x+w>-10&&x<310){const on=x<=150&&x+w>=150;if(on)cur=i;bar(x,ty,w,26,CL[i%5],{dim:!on&&x>150,lift:on?1:0});c.save();c.beginPath();c.rect(x+4,ty,w-8,26);c.clip();txt(cutT(p.text,22),x+w/2,ty+14,10,(!on&&x>150)?'#8a8aa4':BGC);c.restore();
+   if(x+w/2<150){const age=cl((150-(x+w/2))/60),kk=kinds[(i*7+r*3)%kinds.length],gy=ty-34-((i%2)*20);c.save();c.globalAlpha=bk(age,1.6)>0?Math.min(1,age*2):0;c.setLineDash([4,3]);c.strokeStyle=CL[(i+2)%5];c.lineWidth=1.5;const gw=tw(kk,10)+16;rr(x+w/2-gw/2,gy-9,gw,18,6);c.stroke();c.setLineDash([]);txt(kk,x+w/2,gy+1,10,CL[(i+2)%5],null,700);c.beginPath();c.moveTo(x+w/2,gy+9);c.lineTo(x+w/2,ty);c.stroke();c.restore()}}x+=w+6});
+ c.fillStyle=L;c.fillRect(149,ty-60,2,96);c.beginPath();c.arc(150,ty-62,6,0,7);c.fill();
+ if(cur>=0){const s=ph[cur].text;txt('Claude думает над фразой',150,140,10,'#8a8aa0',null,700);const w1=cutT(s,34);txt(w1,150,160,13,'#fff',null,800)}
+ const p=1-Math.exp(-el/55);c.fillStyle='#22222c';rr(14,330,272,6,3);c.fill();c.fillStyle=L;rr(14,330,272*p,6,3);c.fill();txt('прошло '+Math.round(el)+' с · обычно 1–2 минуты',150,352,11,'#9a9ab0',null,600);txt('потом проверка: лицо открыто, текст в кадре',150,372,10,'#6a6a80',null,600)};
+/* ИИ думает над командой: идёт по фразам, взвешивает каждую */
+FX.think=(t,a)=>{AB=a;const ph=D.ph||[],n=ph.length;txt(D.title||'ИИ думает',150,18,13,L,null,800);if(!n)return;const el=D.el||0,rowH=30,vis=9,pos=(el*2.2)%Math.max(1,n);const start=Math.max(0,Math.min(n-vis,Math.floor(pos)-3));
+ for(let k=0;k<vis&&start+k<n;k++){const i=start+k,y=48+k*rowH,on=Math.floor(pos)==i,seen=i<pos||el*2.2>n;const sc=.25+.75*Math.abs(Math.sin(i*2.1+1.3));c.save();rr(10,y-12,280,24,8);c.fillStyle=on?'#1f2412':'#16161e';c.fill();c.restore();c.save();c.beginPath();c.rect(16,y-12,190,24);c.clip();txt(cutT(ph[i],30),18,y+1,11,on?'#fff':'#9a9ab0','left',on?800:600);c.restore();const bw=60*(seen?sc:on?sc*cl((pos-i)):0);c.fillStyle='#262632';rr(222,y-4,60,8,4);c.fill();c.fillStyle=sc>.6?L:sc>.4?O:'#6a6a80';rr(222,y-4,bw,8,4);c.fill()}
+ txt('оцениваю важность каждой фразы',150,350,10,'#8a8aa0',null,700)};
+/* графика добавлена: настоящие кусочки графики садятся на свои моменты */
+FX.gfx=t=>{const els=D.els||[],dur=D.dur||1,ph=D.ph||[];vid(SV.x+20,6,SV.w-40,SV.h-70,{});const ty=300;ph.forEach((p,i)=>{const x0=14+272*p.s/dur,x1=14+272*p.e/dur;bar(x0,ty,Math.max(2,x1-x0-1),22,CL[i%5],{dim:true})});const hp=k(t,.05,1.5),hx=14+272*hp;
+ els.forEach((e,i)=>{const x=14+272*cl(e.f),tt=.05+1.5*cl(e.f),p=k(t,tt,.3),row=i%3,cy=172+row*38;if(p<=0)return;const ee=bk(p,1.5),y=lp(ty,cy,ex(p));const iw=e.img?Math.min(70,e.img.width):50,ih=e.img?Math.min(30,e.img.height*iw/e.img.width):20;const bx=cl(x-iw/2-4,2,298-iw-8);c.save();c.translate(bx+iw/2+4,y);c.scale(lp(.3,1,ee),lp(.3,1,ee));sh(sn(p));rr(-iw/2-4,-ih/2-4,iw+8,ih+8,6);c.fillStyle='#1f1f2c';c.fill();nosh();if(e.img)try{c.drawImage(e.img,-iw/2,-ih/2,iw,ih)}catch(er){}else txt(e.kind,0,0,9,'#fff');c.restore();if(p>=1){c.save();c.strokeStyle=CL[i%5];c.globalAlpha=.6;c.lineWidth=1.2;c.beginPath();c.moveTo(x,cy+ih/2+4);c.lineTo(x,ty);c.stroke();c.restore()}});
+ if(hp<1)head(hx,ty,22);A(k(t,1.2,.2),()=>txt('элементов графики: '+(D.n||els.length),150,348,14,L))};
 function drawFx(ctx,name,t,data,abs,video){c=ctx;D=data||{};VID=video||null;if(D.ph){PH=D.ph;DUR=D.dur||PH.map(()=>1)}if(D.ps){PS=D.ps;PG=D.pg}c.save();c.clearRect(0,0,300,400);try{FX[name](t,abs||0)}catch(e){console.error('fx',name,e)}c.restore()}
 
 export {drawFx};

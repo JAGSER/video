@@ -2,8 +2,12 @@
 // плюс библиотеки стилей. Код от Claude рисует прозрачный слой над видео функцией draw(t, k).
 import {vtWhen, SFX_LIB, mascotDraw} from './runtime_helpers.js';
 
-const W = 1080, H = 1920, FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-export const SAFE = {x0: 60, x1: 1020, y0: 110, y1: 1360};
+let W = 1080, H = 1920;
+const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+export let SAFE = {x0: 60, x1: 1020, y0: 110, y1: 1360};
+// размер кадра: вертикальный 1080×1920 или горизонтальный 1920×1080
+export function setFrame(w, h) { w = w || 1080; h = h || 1920; if (w == W && h == H) return; W = w; H = h; SAFE = w > h ? {x0: 80, x1: w - 80, y0: 70, y1: Math.round(h * 0.78)} : {x0: 60, x1: w - 60, y0: 110, y1: 1360}; }
+export const frameSize = () => ({W, H});
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const ease = {
   out: (x) => 1 - Math.pow(1 - clamp(x), 3),
@@ -142,7 +146,7 @@ export function selfCheck(rt, fns, duration) {
     const t0 = performance.now(); const e = drawFrame(ctx, rt, fns, t); ms = Math.max(ms, performance.now() - t0);
     if (e && !err) err = `на ${tt} с ошибка: ${e}`;
     const bx = rt.boxes(), txt = bx.filter((b) => b.kind == 'text'), solid = bx.filter((b) => b.kind != 'text' || true);
-    txt.forEach((b) => { if (b.x0 < SAFE.x0 - 6 || b.x1 > SAFE.x1 + 6 || b.y0 < SAFE.y0 - 6 || b.y1 > SAFE.y1 + 6) issues.add(`на ${tt} с текст «${b.label}» выходит за безопасную зону (x 60…1020, y 110…1360)`); });
+    txt.forEach((b) => { if (b.x0 < SAFE.x0 - 6 || b.x1 > SAFE.x1 + 6 || b.y0 < SAFE.y0 - 6 || b.y1 > SAFE.y1 + 6) issues.add(`на ${tt} с текст «${b.label}» выходит за безопасную зону (x ${SAFE.x0}…${SAFE.x1}, y ${SAFE.y0}…${SAFE.y1})`); });
     const ov = (a, b) => { const w = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), h = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0); return w > 0 && h > 0 ? w * h : 0; };
     for (let a = 0; a < txt.length; a++) for (let b = a + 1; b < txt.length; b++) { const m = Math.min((txt[a].x1 - txt[a].x0) * (txt[a].y1 - txt[a].y0), (txt[b].x1 - txt[b].x0) * (txt[b].y1 - txt[b].y0)); if (m > 0 && ov(txt[a], txt[b]) / m > 0.08) issues.add(`на ${tt} с тексты «${txt[a].label}» и «${txt[b].label}» налезают друг на друга`); }
     const f = rt.K.face(t);
@@ -171,4 +175,30 @@ export function makeSoundWav(fns, rt, duration) {
   Wr(0, 'RIFF'); dv.setUint32(4, 36 + len * 2, true); Wr(8, 'WAVE'); Wr(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, R, true); dv.setUint32(28, R * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); Wr(36, 'data'); dv.setUint32(40, len * 2, true);
   for (let i = 0; i < len; i++) dv.setInt16(44 + i * 2, Math.max(-1, Math.min(1, out[i])) * 32767, true);
   return URL.createObjectURL(new Blob([dv], {type: 'audio/wav'}));
+}
+
+// список настоящих элементов графики: когда что появляется и как выглядит (кусочек кадра)
+export function listElements(ov, duration) {
+  if (!ov || !ov.code) return [];
+  setFrame(ov.brief && ov.brief.W, ov.brief && ov.brief.H);
+  let fns, rt; try { fns = compile(ov.lib, ov.code); rt = makeK(ov.brief); } catch (e) { return []; }
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d');
+  const out = [], last = new Map(), step = 0.25;
+  for (let t = 0.05; t < duration; t += step) {
+    drawFrame(ctx, rt, fns, t);
+    const bx = rt.boxes(), seen = new Set();
+    for (const b of bx) {
+      const label = b.kind == 'text' ? b.label : (b.label || b.kind);
+      const key = b.kind + ':' + label;
+      if (seen.has(key)) continue; seen.add(key);
+      const prev = last.get(key); last.set(key, t);
+      if (prev != null && t - prev <= step * 2.5) continue;
+      const w = Math.max(8, b.x1 - b.x0), h = Math.max(8, b.y1 - b.y0), sc = Math.min(1, 160 / w, 70 / h);
+      const tc = document.createElement('canvas'); tc.width = Math.max(4, Math.round(w * sc)); tc.height = Math.max(4, Math.round(h * sc));
+      try { tc.getContext('2d').drawImage(c, Math.max(0, b.x0), Math.max(0, b.y0), w, h, 0, 0, tc.width, tc.height); } catch (e) {}
+      out.push({t, kind: b.kind == 'text' ? 'текст' : b.kind == 'card' ? 'плашка' : 'рисунок', label: String(label).slice(0, 40), img: tc});
+      if (out.length >= 60) return out;
+    }
+  }
+  return out;
 }

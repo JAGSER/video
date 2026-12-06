@@ -34,42 +34,27 @@ const ask=async(system,user)=>{
 };
 const routeHeuristic=(text,S)=>{
   const t=String(text).toLowerCase();
-  if(/дубл|повтор|лучше[еий] дубл/.test(t))return{fn:1,params:{}};
   if(/сократ|короч|секунд|длин/.test(t)){
     const m=t.match(/(\d+(?:[.,]\d+)?)\s*(?:с|сек|секунд)/);
     return{fn:2,params:m?Number(m[1].replace(",",".")):15};
   }
-  if(/3\s*(?:рол|рил|reel)|рилс|разбей/.test(t))return{fn:3,params:{}};
-  if(/нарез|сцен/.test(t)&&/скач|загруз/.test(t))return{fn:5,params:{picks:[]}};
-  if(/нарез|сцен/.test(t))return{fn:4,params:{}};
-  if(/интро|плашк|анимац/.test(t))return{fn:6,params:{}};
-  if(/субтит|караоке|неон|кинемат|стил/.test(t))return{fn:7,params:(t.match(/неон|karaoke|караоке|classic|wv2|bnc|typw/)||[""])[0]};
-  if(/переход|склейк|зум|штор|глитч|жидк/.test(t)){
-    const kind=/глитч/.test(t)?"glitch":/штор/.test(t)?"wipe":/жидк/.test(t)?"mix":"zoom";
-    return{fn:8,params:kind};
-  }
-  if(/реклам|vlog|подкаст|кино|cinema|adhd|спокой|calm|темп/.test(t)){
-    const etype=/реклам/.test(t)?"ad":/vlog/.test(t)?"vlog":/подкаст/.test(t)?"podcast":/кино|cinema/.test(t)?"cinema":/спокой|calm/.test(t)?"calm":"adhd";
-    return{fn:9,params:etype};
-  }
-  if(/перестав|поряд|начало|конец/.test(t))return{fn:0,params:{description:text}};
+  if(/3\s*(?:рол|рил|reel)|три рол|рилс|разбей/.test(t))return{fn:3,params:{}};
   return null;
 };
 
 export async function route(text,S,curFn){
   const h=routeHeuristic(text,S);
+  if(h)return h;
   try{
     const r=await ask(
-      `Ты маршрутизатор функций видеомонтажа. Ответь только JSON без markdown.
-Функции: 0 перестановка фраз, 1 лучшие дубли, 2 сокращение до секунд, 3 три reels, 4 нарезка сцен, 5 скачать сцены, 6 сцены-анимации и интро, 7 стиль субтитров, 8 переходы, 9 тип монтажа.
-Правила: «переставь конец в начало»=0, «оставь лучшие дубли»=1, «сделай секунд на двадцать»=2, «покажи субтитры неон»=7, «поставь глитч на склейки»=8, «сделай как в рекламе»=9.
-Для неизвестной правки графики верни {"fn":-1}.
-Формат {"fn":0..9 или -1,"params":...}. Для 2 params число секунд; 5 params {"picks":[номера]}; 7 строка стиля; 8 вид zoom|wipe|glitch|mix; 9 тип ad|adhd|cinema|vlog|podcast|calm; 0 описание.`,
-      `Команда: ${text}\nТекущий экран: ${curFn}\nДанные: ${j({dur:S.dur,phr:S.phr?.slice(0,80),scenes:S.scenes||S.an?.scenes||[]})}`
+      `Ты маршрутизатор правок видеомонтажа. Ответь только JSON без markdown.
+Функции: 2 сократить ролик до N секунд, 3 разбить на три ролика. Всё остальное (графика, плашки, текст на экране, стикеры, цвета, анимации, звуки) — это правка графики: {"fn":-1}.
+Формат {"fn":2|3|-1,"params":...}. Для 2 params — число секунд.`,
+      `Команда: ${text}`
     );
     if(r&&Number.isFinite(Number(r.fn)))return r;
   }catch{}
-  return h||{fn:-1};
+  return{fn:-1};
 }
 
 const opSystem=`Ты монтажёр коротких видео. Ответь только JSON без markdown.

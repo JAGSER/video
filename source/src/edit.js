@@ -1,6 +1,7 @@
-// Модель монтажа по фразам: порядок, выброшенные фразы, ролики-нарезки. Время исходника в секундах.
+// Модель монтажа: куски исходника в нужном порядке (сцены), из них вычитаются вырезанные фразы, паузы и отрезки.
+// Время исходника в секундах.
 export const COLORS = ['#FF7A1A', '#3D8BFF', '#8B6CFF', '#FF4FA3', '#C6FF3D', '#FFB23D'];
-const PAD = 0.08, GAP = 0.6;
+const PAD = 0.08, GAP = 0.6, PAUSE = 0.45;
 
 // фразы из слов: новая после паузы больше 0,6 с или после . ! ? …
 export function buildPhrases(words) {
@@ -13,28 +14,46 @@ export function buildPhrases(words) {
   return out.map((p) => ({id: p.id, s: p.s, e: p.e, text: p.ws.map((w) => w.w).join(' ')}));
 }
 
-const orderOf = (S) => (S.order && S.order.length ? S.order : (S.phr || []).map((p) => p.id));
-const cutBy = (S, a, b) => (S.cuts || []).some((c) => c.s < b && c.e > a);
+// паузы в речи (тишина между словами), кроме тех, что ИИ попросил сохранить
+export function pausesOf(S) {
+  const w = S.words || [], out = [];
+  if (!w.length) return out;
+  const keep = S.keep || [];
+  const add = (a, b) => { if (b - a <= PAUSE) return; if (keep.some((k) => k.s < b && k.e > a)) return; out.push({s: a, e: b}); };
+  add(0, w[0].s - PAD);
+  for (let i = 1; i < w.length; i++) add(w[i - 1].e + PAD, w[i].s - PAD);
+  add(w[w.length - 1].e + PAD, S.dur);
+  return out;
+}
 
-// куски исходника для списка фраз (в их порядке); паузы между соседними в исходнике фразами остаются, если их не вырезают
-function build(S, ids) {
-  const P = new Map((S.phr || []).map((p) => [p.id, p]));
-  const segs = []; let o = 0;
-  const list = ids.map((id) => P.get(id)).filter(Boolean);
-  list.forEach((p, k) => {
-    let s = Math.max(0, p.s - PAD), e = Math.min(S.dur, p.e + PAD);
-    const nx = list[k + 1];
-    if (!S.removePauses && nx && nx.id == p.id + 1) e = Math.max(e, nx.s - PAD);
-    if (k == 0 && !S.removePauses && p.id == 0) s = 0;
-    if (k == list.length - 1 && !S.removePauses && p.id == (S.phr || []).length - 1) e = S.dur;
-    if (e - s < 0.05 || cutBy(S, p.s, p.e)) return;
-    const L = segs[segs.length - 1];
-    if (L && Math.abs(L.e - s) < 0.002) { L.e = e; L.ids.push(p.id); } else segs.push({s, e, ids: [p.id]});
+// что вычитается из кусков: выброшенные фразы, паузы (если включено), ручные отрезки
+function holes(S) {
+  const out = [];
+  const P = (S.phr || []).slice().sort((a, b) => a.s - b.s), drop = new Set(S.drop || []);
+  P.forEach((p, i) => {
+    if (!drop.has(p.id)) return;
+    const prevE = i > 0 ? P[i - 1].e : 0, nextS = i < P.length - 1 ? P[i + 1].s : S.dur;
+    out.push({s: Math.max(prevE, p.s - PAD), e: Math.min(nextS, p.e + PAD)});
   });
+  if (S.removePauses) out.push(...pausesOf(S));
+  (S.cuts || []).forEach((c) => out.push({s: c.s, e: c.e}));
+  return out;
+}
+function subtract(r, hs) {
+  let parts = [[r.s, r.e]];
+  for (const h of hs) { const n = []; for (const [a, b] of parts) { if (h.e <= a || h.s >= b) { n.push([a, b]); continue; } if (h.s > a) n.push([a, h.s]); if (h.e < b) n.push([h.e, b]); } parts = n; }
+  return parts.filter(([a, b]) => b - a > 0.04);
+}
+
+// ролик из списка кусков исходника (в их порядке)
+export function buildRanges(S, ranges) {
+  const hs = holes(S), segs = []; let o = 0;
+  ranges.forEach((r) => subtract(r, hs).forEach(([s, e]) => { const L = segs[segs.length - 1]; if (L && Math.abs(L.e - s) < 0.002) L.e = e; else segs.push({s, e}); }));
   segs.forEach((g) => { g.o = o; o += g.e - g.s; });
   const mapOut = (t) => { for (const g of segs) if (t >= g.s - 0.001 && t <= g.e + 0.001) return g.o + Math.max(0, t - g.s); return null; };
   const words = [];
   segs.forEach((g) => (S.words || []).forEach((w) => { const m = w.s + Math.min(0.05, (w.e - w.s) / 2); if (m >= g.s && m < g.e) words.push({...w, os: g.o + w.s - g.s, oe: g.o + Math.min(w.e, g.e) - g.s}); }));
+  words.sort((a, b) => a.os - b.os);
   const chunks = []; let cur = [];
   for (const x of words) { const last = cur[cur.length - 1]; if (cur.length && (cur.length >= 3 || x.os - last.oe > 0.6 || /[.,!?…;:]$/.test(last.w))) { chunks.push(cur); cur = []; } cur.push(x); }
   if (cur.length) chunks.push(cur);
@@ -42,41 +61,32 @@ function build(S, ids) {
   return {segs, outDur: o, words, chunks, mapOut};
 }
 
-// весь ролик: порядок S.order без S.drop
+// порядок кусков: сцены в выбранном порядке без удалённых, иначе весь ролик
+export function baseRanges(S) {
+  const sc = S.scenes || [];
+  if (sc.length > 1 && S.scOrder) { const dr = new Set(S.scDrop || []); return S.scOrder.filter((i) => sc[i] && !dr.has(i)).map((i) => ({s: sc[i].s, e: sc[i].e})); }
+  return [{s: 0, e: S.dur}];
+}
+
 export function derive(S) {
   if (!S.dur) return {pieces: [], segs: [], outDur: 0, words: [], chunks: [], inserts: [], phrSegs: [], mapOut: () => 0};
-  if (!(S.phr && S.phr.length)) {
-    const segs = [{s: 0, e: S.dur, o: 0, ids: []}];
-    return {pieces: [{s: 0, e: S.dur, keep: true}], segs, outDur: S.dur, words: [], chunks: [], inserts: [], phrSegs: [], mapOut: (t) => t};
-  }
-  const drop = new Set(S.drop || []);
-  const ids = orderOf(S).filter((id) => !drop.has(id));
-  const r = build(S, ids);
-  const P = new Map(S.phr.map((p) => [p.id, p]));
+  const r = buildRanges(S, baseRanges(S));
   const phrSegs = [];
-  ids.forEach((id) => { const p = P.get(id), o = r.mapOut(p.s); if (o != null) phrSegs.push({id, o, d: p.e - p.s}); });
+  (S.phr || []).forEach((p) => { const o = r.mapOut(p.s + Math.min(0.05, (p.e - p.s) / 2)); if (o != null) phrSegs.push({id: p.id, o, d: p.e - p.s}); });
+  phrSegs.sort((a, b) => a.o - b.o);
   const mapOut = (t) => { const v = r.mapOut(t); if (v != null) return v; const nx = r.segs.find((g) => g.s > t); return nx ? nx.o : r.outDur; };
-  const pieces = r.segs.map((g) => ({s: g.s, e: g.e, keep: true}));
-  return {...r, pieces, inserts: [], phrSegs, mapOut};
+  return {...r, pieces: r.segs.map((g) => ({s: g.s, e: g.e, keep: true})), inserts: [], phrSegs, mapOut};
 }
 
-// отдельный ролик из этих фраз (для «На 3 ролика» и сцен)
-export function segsFor(S, ids) { return build(S, ids); }
-// куски для отрезка исходника (сцена)
-export function segsForRange(S, a, b) { return build(S, (S.phr || []).filter((p) => p.e > a && p.s < b).map((p) => p.id)); }
-
-// строки и куски линии для экранов: 342 px на весь исходник
-export function lineModel(S) {
-  const phr = S.phr || [], total = S.dur || 1, drop = new Set(S.drop || []);
-  const group = new Map(); (S.reels || []).forEach((g, gi) => g.forEach((id) => group.set(id, gi)));
-  const GC = ['#FF7A1A', '#8B6CFF', '#FF4FA3'];
-  const color = (id) => (group.has(id) ? GC[group.get(id) % 3] : COLORS[id % 6]);
-  const order = orderOf(S);
-  const rows = order.map((id) => phr[id]).filter(Boolean).map((p) => ({id: p.id, text: p.text, color: color(p.id), dropped: drop.has(p.id), group: group.has(p.id) ? group.get(p.id) : null}));
-  // куски линии в порядке ролика, ширина пропорциональна длительности
-  const items = rows.map((r) => { const p = phr[r.id]; return {id: r.id, d: Math.max(0.2, p.e - p.s), color: r.color, dropped: r.dropped}; });
-  const sum = items.reduce((a, x) => a + x.d, 0) || 1, gap = 4, avail = 342 - gap * Math.max(0, items.length - 1);
-  let x = 0;
-  const segs = items.map((it) => { const w = Math.max(6, avail * it.d / sum); const s = {id: it.id, left: Math.round(x), width: Math.round(w), color: it.color, dropped: it.dropped}; x += w + gap; return s; });
-  return {rows, segs, total};
+// отдельный ролик из фраз (для «На 3 ролика»): куски фраз по времени
+export function segsFor(S, ids) {
+  const P = new Map((S.phr || []).map((p) => [p.id, p]));
+  const list = ids.map((id) => P.get(id)).filter(Boolean).sort((a, b) => a.s - b.s);
+  const ranges = [];
+  list.forEach((p) => { const s = Math.max(0, p.s - PAD), e = Math.min(S.dur, p.e + PAD), L = ranges[ranges.length - 1]; if (L && s - L.e < 0.7) L.e = e; else ranges.push({s, e}); });
+  return buildRanges({...S, drop: []}, ranges);
 }
+// отдельный отрезок исходника (сцена)
+export function segsForRange(S, a, b) { return buildRanges(S, [{s: a, e: b}]); }
+
+export function lineModel(S) { return {rows: [], segs: [], total: S.dur || 1}; }
