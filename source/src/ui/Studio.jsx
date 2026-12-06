@@ -259,6 +259,13 @@ export default function Studio({ctx}) {
     {drag ? <div className="st-dragon">Отпусти видео здесь</div> : null}
   </>;
 
+  // выключенный режим: только полотно с видео и переключатель
+  if (ctx.minimal) return <div className={'st min ' + (pc ? 'pc1' : 'mob1')}>
+    <div className="st-minbox"><PlayerBox ctx={ctx}/></div>
+    {toggle}
+    {common}
+  </div>;
+
   if (pc) return <div className="st pc">
     <aside className="st-left">
       <div className="st-logo">Video<span>монтаж с ИИ</span></div>

@@ -13,6 +13,8 @@ const LS = {get: (k, d) => { try { const v = localStorage.getItem(k); return v =
 const SUBS = {karaoke: 'Караоке', pop: 'По слову', type: 'Печать', neon: 'Неон', wave: 'Волна', off: 'Выключить'};
 const cutT = (t, n) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };
 export function mapSrc(segs, T) { for (let i = 0; i < segs.length; i++) { const g = segs[i]; if (T < g.o + (g.e - g.s) || i == segs.length - 1) return g.s + clamp(T - g.o, 0, g.e - g.s); } return 0; }
+// Пока всё выключено (решение Юрия): только полотно загрузки и переключатель ПК / телефон. Вернуть: MINIMAL = false.
+export const MINIMAL = true;
 const EMPTY = {dur: 0, vw: 0, vh: 0, words: [], keep: [], cuts: [], faces: [], phr: [], drop: [], removePauses: false, scenes: [], scOrder: null, scDrop: [], reels: null, subStyle: 'karaoke', subPos: null, subSize: 1, title: '', src: null, file: null, theme: {}, an: null, overlay: null, soundUrl: null, styleId: ''};
 const RU_SFX = {swipe: 'свайп', whoosh: 'вжух', pop: 'поп', thud: 'удар', hit: 'удар', click: 'щелчок', tick: 'тик', ding: 'дзынь', boom: 'бум', rise: 'нарастание', snap: 'щелчок'};
 
@@ -109,7 +111,7 @@ export default function App() {
     if (SRef.current.src) URL.revokeObjectURL(SRef.current.src);
     hist.current = []; setPreview(null); setGfx([]);
     setS({...EMPTY, dur: meta.dur, vw: meta.vw || 1080, vh: meta.vh || 1920, subStyle: SRef.current.subStyle, src: url, file});
-    analyze(file, url, meta.dur, null, meta);
+    if (!MINIMAL) analyze(file, url, meta.dur, null, meta);
   }
   function clearVideo() {
     runId.current++; if (SRef.current.src) URL.revokeObjectURL(SRef.current.src);
@@ -367,6 +369,6 @@ ${subs}
   const durF = Math.max(1, Math.round(view.outDur * FPS));
   const inputProps = {src: S.src, segs: view.segs, inserts: [], chunks: view.chunks, subStyle: S.subStyle, subPos: S.subPos, subSize: S.subSize, jumpZoom: true, outDur: view.outDur, theme: S.theme, overlay: preview ? null : S.overlay, soundUrl: preview ? null : S.soundUrl};
   const activePhrase = () => { if (preview) return null; const src = mapSrc(R.segs || [], T); const ph = R.phrSegs || []; let a = ph.length ? ph[0].id : null; ph.forEach((x) => { if (x.o <= T + 0.05) a = x.id; }); return a; };
-  const ctx = {S, R, T, busy, proc, fx, toastS, cmd, setCmd, rec, q, setQ, styles, player, fileRef, onFile, clearVideo, analyze, checkDesign, undo, update, seek, exportMp4, exportScene, exportReel, exportAll, mic, run, doFn, togglePhrase, setPauses, sceneMove, sceneDrop, previewScene, previewReel, preview, setPreview, gfx, inputProps, durF, comp: C, FPS, SUBS, fmt, LS, activePhrase, mapSrc, pausesOf, segsFor, segsForRange, editCode};
+  const ctx = {minimal: MINIMAL, S, R, T, busy, proc, fx, toastS, cmd, setCmd, rec, q, setQ, styles, player, fileRef, onFile, clearVideo, analyze, checkDesign, undo, update, seek, exportMp4, exportScene, exportReel, exportAll, mic, run, doFn, togglePhrase, setPauses, sceneMove, sceneDrop, previewScene, previewReel, preview, setPreview, gfx, inputProps, durF, comp: C, FPS, SUBS, fmt, LS, activePhrase, mapSrc, pausesOf, segsFor, segsForRange, editCode};
   return <Studio ctx={ctx}/>;
 }
