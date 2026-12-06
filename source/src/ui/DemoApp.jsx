@@ -30,6 +30,13 @@ const DEMO_P = {
 const MOCK = '<div class="hd"></div><div class="bd"></div>';
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const cut = (t, n) => (t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t);
+// Раскладка для ПК: те же блоки демо, разложенные по бокам от видео
+function splitLayout(h) {
+  const i1 = h.indexOf('<div class="chips"'), i2 = h.indexOf('<div data-touchstart'), i3 = h.indexOf('<div style="display: flex; gap: 10px; margin: 8px 24px 10px'), i4 = h.indexOf('<div data-click="voice"');
+  const head = h.slice(h.indexOf('>') + 1, i1), chips = h.slice(i1, i2), screen = h.slice(i2, i3), btns = h.slice(i3, i4), voice = h.slice(i4, h.lastIndexOf('</div>'));
+  return {head, chips: chips.replace('overflow-x: auto; padding: 0 24px; height: 40px;', 'flex-wrap: wrap; padding: 0 24px; height: auto; row-gap: 8px;'), screen, btns, voice};
+}
+const COL = 'width: 390px; box-sizing: border-box; background: #0B0B0F; color: #F4F4F6; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column;';
 const LSget = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
 
 // кадр из ролика для карточки видео: 684×380, по центру лица
@@ -61,9 +68,11 @@ export default function DemoApp({ctx}) {
   const [open, setOpen] = useState(false);
   const [typing, setTyping] = useState(false);
   const [scale, setScale] = useState(1);
+  const [view, setView] = useState(() => LSget('video_view', 'auto'));
+  const [vw, setVw] = useState({w: window.innerWidth, h: window.innerHeight});
   const rootRef = useRef(null), sx = useRef(null), inputRef = useRef(null);
 
-  useEffect(() => { const f = () => setScale(Math.min(window.innerWidth / 390, window.innerHeight / 844)); f(); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
+  useEffect(() => { const f = () => { setScale(Math.min(window.innerWidth / 390, window.innerHeight / 844)); setVw({w: window.innerWidth, h: window.innerHeight}); }; f(); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
   // событие функции: анимация её экрана играет один раз (как один цикл демо), потом спокойное новое состояние
   useEffect(() => { if (!S.anim) return; setPlay(true); const t = setTimeout(() => setPlay(false), 3700); return () => clearTimeout(t); }, [S.anim && S.anim.key]);
   useEffect(() => { setThumb(null); if (!S.src) return; let ok = true; grabThumb(S.src, S.faces).then((u) => { if (ok && u) setThumb(u); }); return () => { ok = false; }; }, [S.src, S.faces && S.faces.length]);
@@ -122,10 +131,49 @@ export default function DemoApp({ctx}) {
     if (a == 'voice') { if (!ctx.cmd) ctx.setCmd(M[cur].cmd.replace(/[«»]/g, '')); setTyping(true); setTimeout(() => inputRef.current && inputRef.current.focus(), 50); return; }
     if (t.classList.contains('pv')) { if (!S.src) ctx.fileRef.current && ctx.fileRef.current.click(); else setOpen(true); }
   };
+  const pcAuto = vw.w >= 1000 && vw.w > vw.h * 1.2;
+  const pc = view == 'pc' || (view == 'auto' && pcAuto);
+  const setViewSave = (v) => { setView(v); try { localStorage.setItem('video_view', JSON.stringify(v)); } catch (e) {} };
+  const viewToggle = <div style={{position: 'fixed', right: 12, top: 10, zIndex: 50, display: 'flex', background: '#17171D', borderRadius: 999, padding: 3, gap: 2, font: '700 12px Inter,system-ui,sans-serif'}}>
+    {[['pc', '🖥 ПК'], ['mobile', '📱 Телефон']].map(([k, l]) => <button key={k} onClick={() => setViewSave(k)} style={{height: 28, padding: '0 12px', borderRadius: 999, border: 0, cursor: 'pointer', background: (k == 'pc') == pc ? '#C6FF3D' : 'transparent', color: (k == 'pc') == pc ? '#0B0B0F' : '#F4F4F6', font: 'inherit'}}>{l}</button>)}
+  </div>;
   const swStart = (e) => { if (!e.target.closest('[data-touchstart],[data-mousedown]')) return; const p = e.touches ? e.touches[0] : e; sx.current = p.clientX; };
   const swEnd = (e) => { if (sx.current == null) return; const p = e.changedTouches ? e.changedTouches[0] : e; const d = p.clientX - sx.current; sx.current = null; if (Math.abs(d) > 40) go(d < 0 ? 1 : -1); };
 
+  const overlays = <>
+    <input ref={ctx.fileRef} type="file" accept="video/*" style={{position: 'absolute', width: 1, height: 1, opacity: 0, pointerEvents: 'none'}} onChange={ctx.onFile}/>
+    {ctx.toastS && ctx.toastS.on ? <div className="enter" style={{position: 'fixed', left: '50%', bottom: 40, transform: 'translateX(-50%)', zIndex: 30, padding: '10px 16px', borderRadius: 16, background: ctx.toastS.ai ? '#C6FF3D' : '#fff', color: '#0B0B0F', font: '800 13px Inter,system-ui,sans-serif', maxWidth: '90%', textAlign: 'center'}}>{ctx.toastS.t}</div> : null}
+    {typing ? <div style={{position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 25, padding: 12, background: '#17171D', display: 'flex', gap: 8}}>
+      <input ref={inputRef} value={ctx.cmd} onChange={(e) => ctx.setCmd(e.target.value)} onKeyDown={(e) => { if (e.key == 'Enter') { ctx.run(ctx.cmd); setTyping(false); } if (e.key == 'Escape') setTyping(false); }} onBlur={() => setTimeout(() => setTyping(false), 150)} placeholder="Скажи или напиши правку…" style={{flex: 1, height: 44, borderRadius: 22, border: '1px solid #3A3A46', background: '#0B0B0F', color: '#fff', padding: '0 16px', font: '600 15px Inter,system-ui,sans-serif', outline: 'none'}}/>
+      <button onMouseDown={(e) => e.preventDefault()} onClick={() => { ctx.run(ctx.cmd); setTyping(false); }} style={{width: 44, height: 44, borderRadius: 22, border: 0, background: '#C6FF3D', color: '#0B0B0F', fontSize: 18, fontWeight: 900}}>➜</button>
+    </div> : null}
+  </>;
+  if (pc) {
+    const P = splitLayout(html);
+    const H = vw.h, sc = Math.min(1.25, (H - 20) / 700);
+    const colW = 390 * sc;
+    const left = `<div style="${COL} height: ${(H - 20) / sc}px; gap: 0">${P.head}${P.chips}<div style="flex: 1"></div>${P.btns}
+      <div style="display: flex; gap: 10px; margin: 0 24px 16px">
+        <button data-act="upload" style="flex: 1; height: 48px; border-radius: 14px; border: 0; background: #C6FF3D; color: #0B0B0F; font: 800 15px Inter, sans-serif; cursor: pointer">＋ Своё видео</button>
+        <button data-act="mp4" style="flex: 1; height: 48px; border-radius: 14px; border: 0; background: #17171D; color: #F4F4F6; font: 800 15px Inter, sans-serif; cursor: pointer">⬇ Скачать MP4</button>
+      </div></div>`;
+    const right = `<div style="${COL} height: ${(H - 20) / sc}px; padding-top: 52px">${P.screen}<div style="flex: 1"></div><div style="margin-bottom: 16px">${P.voice}</div></div>`;
+    const onPc = (e) => { const a = e.target.closest('[data-act="upload"],[data-act="mp4"]'); if (a) { e.stopPropagation(); if (a.dataset.act == 'upload') ctx.fileRef.current && ctx.fileRef.current.click(); else if (S.src) ctx.exportMp4(); return; } onClick(e); };
+    const vidH = H - 20, vidW = Math.min(vidH * 9 / 16, vw.w - 2 * colW - 40);
+    return <div style={{position: 'fixed', inset: 0, background: '#0B0B0F', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 16, padding: 10, boxSizing: 'border-box'}}>
+      <div style={{width: colW, height: vidH, flex: 'none', overflow: 'hidden'}}><div ref={rootRef} style={{transform: `scale(${sc})`, transformOrigin: 'top left', width: 390}} onClick={onPc} onTouchStart={swStart} onTouchEnd={swEnd} onMouseDown={swStart} onMouseUp={swEnd} dangerouslySetInnerHTML={{__html: left}}/></div>
+      <div style={{width: vidW, height: vidW * 16 / 9, flex: 'none', borderRadius: 18, overflow: 'hidden', background: '#000', position: 'relative'}}>
+        {S.src ? <Player ref={ctx.player} component={Montage} inputProps={ctx.inputProps} durationInFrames={ctx.durF} fps={ctx.FPS} compositionWidth={1080} compositionHeight={1920} style={{width: '100%', height: '100%'}} controls acknowledgeRemotionLicense/>
+          : <div onClick={() => ctx.fileRef.current && ctx.fileRef.current.click()} style={{position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, cursor: 'pointer', color: '#A1A1AA', font: '700 14px Inter,system-ui,sans-serif'}}><span style={{padding: '12px 18px', borderRadius: 999, background: '#C6FF3D', color: '#0B0B0F', fontWeight: 800}}>＋ Своё видео</span>видео появится здесь</div>}
+      </div>
+      <div style={{width: colW, height: vidH, flex: 'none', overflow: 'visible'}}><div style={{transform: `scale(${sc})`, transformOrigin: 'top left', width: 390}} onClick={onPc} onTouchStart={swStart} onTouchEnd={swEnd} onMouseDown={swStart} onMouseUp={swEnd} dangerouslySetInnerHTML={{__html: right}}/></div>
+      {viewToggle}
+      {overlays}
+    </div>;
+  }
+
   return <div style={{position: 'fixed', inset: 0, background: '#0B0B0F', overflow: 'hidden'}}>
+    {pcAuto || view != 'auto' ? viewToggle : null}
     <div ref={rootRef} style={{position: 'absolute', left: '50%', top: 0, width: 390, height: 844, marginLeft: -195, transform: `scale(${scale})`, transformOrigin: 'top center'}}
       onClick={onClick} onTouchStart={swStart} onTouchEnd={swEnd} onMouseDown={swStart} onMouseUp={swEnd}
       dangerouslySetInnerHTML={{__html: html}}/>
