@@ -74,6 +74,17 @@ export default function App() {
   const [S, setS] = useState({dur: 0, words: [], keep: [], inserts: [], cuts: [], faces: [], subStyle: 'karaoke', removePauses: false, jumpZoom: true, title: '', src: null, theme: {}, an: null, overlay: null, soundUrl: null, styleId: ''});
   const SRef = useRef(S); SRef.current = S;
   const hist = useRef([]);
+  // события для анимаций экрана (выбор Юрия): имя сцены + настоящие данные
+  const [fx, setFxS] = useState(null);
+  const fxE = (name, data) => setFxS({name, data: data || {}, key: Date.now()});
+  const vis = (st) => { const dr = new Set(st.drop || []); return (st.order && st.order.length ? st.order : (st.phr || []).map((p) => p.id)).filter((id) => !dr.has(id)); };
+  const ptext = (st, id) => ((st.phr || []).find((p) => p.id == id) || {}).text || '';
+  const pdur = (st, id) => { const p = (st.phr || []).find((q) => q.id == id); return p ? Math.max(0.2, p.e - p.s) : 1; };
+  const cutT = (t, n) => (t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t);
+  function orderRows(st0, idsFrom, idsTo, nMax) {
+    const win = idsTo.slice(0, nMax || 6);
+    return win.map((id, to) => ({s: cutT(ptext(st0, id), 22), d: pdur(st0, id), from: idsFrom.indexOf(id) < win.length ? idsFrom.indexOf(id) : -1, to, ci: id % 5})).map((r) => r.from >= (nMax || 6) ? {...r, from: -1} : r);
+  }
   const fileRef = useRef(null);
   const player = useRef(null);
   const [T, setT] = useState(0);
@@ -93,7 +104,7 @@ export default function App() {
   const toastT = useRef(0);
   const toast = useCallback((t, ai, ms = 2800) => { setToast({t, on: true, ai}); clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast((x) => ({...x, on: false})), ms); }, []);
   const update = (fn, keepHist = true) => { if (keepHist) { hist.current.push(JSON.stringify(SRef.current)); if (hist.current.length > 40) hist.current.shift(); } setS((s) => { const n = {...s}; fn(n); return n; }); };
-  const undo = () => { const h = hist.current.pop(); if (!h) return toast('Нечего отменять'); const p = JSON.parse(h); setS((s) => ({...p, src: s.src, file: s.file})); toast('↩ Вернул как было'); };
+  const undo = () => { const h = hist.current.pop(); if (!h) return toast('Нечего отменять'); const p = JSON.parse(h); try { const cur = SRef.current, a = vis(cur), b = vis(p); fxE('undo', {rows: orderRows(p, a, b, 6)}); } catch (er) {} setS((s) => ({...p, src: s.src, file: s.file})); toast('↩ Вернул как было'); };
 
   useEffect(() => { const p = player.current; if (!p) return; const h = (e) => setT(e.detail.frame / FPS); p.addEventListener('frameupdate', h); return () => p.removeEventListener('frameupdate', h); }, [S.src, R.outDur]);
   const seek = (t) => { const p = player.current; if (p) { p.pause(); p.seekTo(Math.round(clamp(t, 0, Math.max(0, R.outDur - 0.05)) * FPS)); } setT(t); };
@@ -106,6 +117,7 @@ export default function App() {
     const dur = await new Promise((res) => { const v = document.createElement('video'); v.preload = 'metadata'; v.onloadedmetadata = () => res(v.duration); v.onerror = () => res(0); v.src = url; });
     if (!dur) return toast('Видео не открылось');
     hist.current = [];
+    fxE('load', {lab: file.name + ' · ' + fmt(dur)});
     setS({dur, words: [], keep: [], inserts: [], cuts: [], faces: [], subStyle: SRef.current.subStyle, removePauses: false, jumpZoom: true, title: '', src: url, file, theme: {}, an: null, overlay: null, soundUrl: null, styleId: ''});
     analyze(file, url, dur);
   }
@@ -180,6 +192,7 @@ ${subs}
         const faces = (an.faces || []).filter((f) => f && [f.t, f.x, f.y, f.w, f.h].every(isFinite)).map((f) => ({t: +f.t, x: +f.x, y: +f.y, w: +f.w, h: +f.h}));
         st = {...st, words, faces, keep: (an.keep || []).filter((k) => isFinite(k.s) && isFinite(k.e)).map((k) => ({s: +k.s, e: +k.e})), title: an.title || '', an, inserts: [], cuts: []};
         const phr = buildPhrases(st.words);
+        try { const ids = phr.map((p) => p.id).slice(0, 5); fxE('speech', {ph: ids.map((id) => cutT((phr.find((p) => p.id == id) || {}).text || '', 18)), dur: ids.map((id) => { const p = phr.find((q) => q.id == id); return Math.max(0.3, p.e - p.s); }), more: Math.max(0, phr.length - 5)}); } catch (er) {}
         update((s) => Object.assign(s, {words: st.words, faces: st.faces, keep: st.keep, title: st.title, an, inserts: [], cuts: [], phr, order: phr.map((p) => p.id), drop: [], reels: null, scenes: [], pick: [], intro: null, trans: null, etype: null, anim: null}), false);
       }
       const styleId = forceStyle || (stylesRef.current.some((x) => x.id == an.style) ? an.style : (stylesRef.current[0] || {}).id);
@@ -192,6 +205,7 @@ ${subs}
     const st = SRef.current, ov = st.overlay; if (!ov) return toast('Сначала смонтируй ролик');
     let chk; try { chk = selfCheck(makeK(ov.brief), compile(ov.lib, ov.code), st.dur); } catch (e) { chk = {error: String(e.message || e), issues: []}; }
     const problems = [chk.error, ...(chk.issues || [])].filter(Boolean);
+    fxE('check', {t1: cutT(st.title || 'Заголовок', 16), t2: cutT(((st.phr || [])[0] || {}).text || 'Подпись', 16), note: problems.length ? 'замечаний: ' + problems.length + ', исправляю' : 'лицо открыто, всё в кадре'});
     if (!problems.length) return toast('✅ Проверка: лицо не закрыто, ничего не вылезает', true, 4000);
     await editCode('Проверка кадров нашла замечания:\n- ' + problems.join('\n- ') + '\nИсправь.', 'fix');
   }
@@ -237,8 +251,9 @@ ${subs}
     text = (text || '').trim(); if (!text) return; setCmd('');
     if (!S.src) return toast('Сначала загрузи видео');
     const t = norm(text);
-    if (/пауз/.test(t) && !/графи|плашк|текст/.test(t)) { const on = !/(верн|не выреза)/.test(t); update((s) => { s.removePauses = on; }); return toast(on ? '✂ Паузы вырезаны' : '↔ Паузы вернул', true); }
+    if (/пауз/.test(t) && !/графи|плашк|текст/.test(t)) { const on = !/(верн|не выреза)/.test(t); try { const st = SRef.current, w = st.words || [], ps = [], pg = []; let a0 = w.length ? w[0].s : 0, nG = 0; for (let i = 1; i < w.length; i++) { const g = w[i].s - w[i - 1].e; if (g > 0.45) { nG++; if (ps.length < 5) { ps.push(Math.max(0.2, w[i - 1].e - a0)); if (ps.length < 5) pg.push(g); } a0 = w[i].s; } } if (ps.length < 5 && w.length) ps.push(Math.max(0.2, w[w.length - 1].e - a0)); while (pg.length >= ps.length && pg.length) pg.pop(); const b = deriveEdit({...st, removePauses: false}).outDur, a = deriveEdit({...st, removePauses: true}).outDur; if (on && nG) fxE('pauses', {ps, pg, a, b, n: nG}); } catch (er) {} update((s) => { s.removePauses = on; }); return toast(on ? '✂ Паузы вырезаны' : '↔ Паузы вернул', true); }
     if (/(отмен|как было)/.test(t)) return undo();
+    try { const st = SRef.current, ids = vis(st).slice(0, 5), rows = ids.map((id) => cutT(ptext(st, id), 22)); const wd = text.split(/\s+/), verb = wd[0] ? wd[0][0].toUpperCase() + wd[0].slice(1) : '', obj = cutT(wd.slice(1).join(' '), 22); const ws = new Set(norm(text).split(/[^а-яa-z0-9]+/).filter((x) => x.length > 3)); let ti = -1, best = 0; ids.forEach((id, i) => { const n = norm(ptext(st, id)).split(/[^а-яa-z0-9]+/).filter((x) => ws.has(x)).length; if (n > best) { best = n; ti = i; } }); fxE('cmd', {rows, ti, verb, obj}); } catch (er) {}
     try {
       setBusy({t: 'ИИ слушает…', s: text.slice(0, 80), p: 0.15});
       const r = await route(text, SRef.current, fn);
@@ -291,6 +306,13 @@ ${subs}
       const RU = {karaoke: 'Караоке', pop: 'Поп', type: 'Печать', neon: 'Неон', wave: 'Волна', off: 'без субтитров', zoom: 'Зум-удар', wipe: 'Шторка', glitch: 'Глитч', mix: 'Жидкость', adhd: 'СДВГ монтаж', cinema: 'Кино', vlog: 'Влог', podcast: 'Подкаст', ad: 'Реклама', calm: 'Спокойный'};
       let label = String(res.anim && res.anim.badge || 'готово').replace(/\b(karaoke|pop|type|neon|wave|off|zoom|wipe|glitch|mix|adhd|cinema|vlog|podcast|ad|calm)\b/g, (m) => RU[m] || m);
       if (f == 9) { const r2 = deriveEdit({...SRef.current, ...(res.patch || {})}); label = (RU[res.patch.etype] || res.patch.etype) + ' · ' + ((r2.phrSegs || []).length / Math.max(1, r2.outDur)).toFixed(1) + ' склейки/с'; }
+      try { const st = SRef.current, nx = {...st, ...(res.patch || {})}, a0 = vis(st), a1 = vis(nx);
+        if (f == 0) { const rows = orderRows(st, a0, a1, 6); let m = 0, mi = -1; rows.forEach((r, i) => { const d = r.from < 0 ? 9 : Math.abs(r.to - r.from); if (d > m) { m = d; mi = i; } }); if (mi >= 0) rows[mi].main = 1; fxE('reorder', {rows}); }
+        if (f == 1) { const nd = a0.filter((id) => !a1.includes(id)); if (nd.length) { const idx = a0.indexOf(nd[0]), st0 = Math.max(0, Math.min(idx - 1, a0.length - 5)), win = a0.slice(st0, st0 + 5); fxE('dup', {rows: win.map((id) => cutT(ptext(st, id), 22)), di: idx - st0, b: deriveEdit(st).outDur, a: deriveEdit(nx).outDur, extra: nd.length - 1}); } }
+        if (f == 2) { const drop = new Set(nx.drop || []); fxE('shorten', {kd: a0.map((id) => pdur(st, id)), kn: a0.map((id) => drop.has(id) ? 0 : pdur(st, id)), target: Number(params) || 0}); }
+        if (f == 4) { const sc = (nx.scenes || []).slice(0, 6); if (sc.length > 1) { const s0 = sc[0].s, s1 = sc[sc.length - 1].e, sp = Math.max(0.1, s1 - s0); fxE('scenes', {cuts: sc.slice(1).map((x) => Math.max(0.02, Math.min(0.98, (x.s - s0) / sp)))}); } }
+        if (f == 7) { const ids = a1.slice(0, 3); fxE('subs', {ph: ids.map((id) => cutT(ptext(st, id), 26)), dur: ids.map((id) => pdur(st, id))}); }
+      } catch (er) { console.error(er); }
       update((s) => { Object.assign(s, res.patch || {}); s.anim = {...res.anim, fn: f, key: Date.now(), badge: (+sec >= 0.3 ? sec + ' с · ' : '') + label}; });
       if (f == 5) setTimeout(() => act('dl-scenes'), 2600);
     } catch (e) { setBusy(null); toast('Не вышло: ' + e.message, false, 6000); console.error(e); }
@@ -327,7 +349,7 @@ ${subs}
   const nearest = () => { let b = null, bd = 1e9; for (const n of R.inserts) { const d = Math.abs(n.o - T); if (d < bd) { bd = d; b = n; } } return b; };
   const selectIns = (id) => { setSelId(id); setMode('ins'); const n = R.inserts.find((x) => x.id == id); if (n) previewIns(n); };
 
-  useEffect(() => { window.__app = {S, R, run, seek, exportMp4, inject: (o) => update((s) => Object.assign(s, o), false)}; });
+  useEffect(() => { window.__app = {S, R, run, seek, exportMp4, fx: fxE, inject: (o) => update((s) => Object.assign(s, o), false)}; });
   // фразы речи для расшифровки: новая фраза после паузы больше 0,6 с или после . ! ? …; вырезанные слова помечены
   const phrases = useMemo(() => {
     const out = []; let cur = null;
@@ -343,6 +365,7 @@ ${subs}
   }, [S.words, R]);
   const durF = Math.max(1, Math.round(R.outDur * FPS));
   const inputProps = {src: S.src, segs: R.segs, inserts: [], chunks: R.chunks, subStyle: S.subStyle, jumpZoom: S.jumpZoom, outDur: R.outDur, theme: S.theme, overlay: S.overlay, soundUrl: S.soundUrl, intro: S.intro, trans: S.trans, etype: S.etype};
-  const ctx = {S, R, T, mode, setMode, busy, toastS, cmd, setCmd, rec, likedSub, setLikedSub, only, setOnly, q, setQ, styles, pickStyle, setPickStyle, selId, player, fileRef, lineRef, onFile, analyze, checkDesign, undo, update, seek, exportMp4, mic, run, onLineDown, selectIns, inputProps, phrases, durF, fn, setFn, act, doFn, prog, FPS, SUBS, SUB_KEYS, fmt, LS};
+  const fxIdle = () => { const st = SRef.current, ids = vis(st); if (!ids.length) return null; const src = mapSrc(RRef.current.segs || [], T); let ai = 0, af = 0; ids.forEach((id, i) => { const p = (st.phr || []).find((q) => q.id == id); if (p && src >= p.s - 0.05) { ai = i; af = clamp((src - p.s) / Math.max(0.2, p.e - p.s)); } }); return {all: ids.map((id) => cutT(ptext(st, id), 22)), ai, af, p: RRef.current.outDur ? T / RRef.current.outDur : 0}; };
+  const ctx = {fx, fxIdle, S, R, T, mode, setMode, busy, toastS, cmd, setCmd, rec, likedSub, setLikedSub, only, setOnly, q, setQ, styles, pickStyle, setPickStyle, selId, player, fileRef, lineRef, onFile, analyze, checkDesign, undo, update, seek, exportMp4, mic, run, onLineDown, selectIns, inputProps, phrases, durF, fn, setFn, act, doFn, prog, FPS, SUBS, SUB_KEYS, fmt, LS};
   return <DemoApp ctx={ctx}/>;
 }

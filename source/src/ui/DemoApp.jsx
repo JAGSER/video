@@ -8,6 +8,9 @@ import {LAYOUT, CHIP, SCREENS} from './demoMarkup.js';
 import {SCREENS_REAL as SCR} from './screens.js';
 import {lineModel} from '../edit.js';
 import './demo.css';
+import {drawFx} from './fxlib.js';
+const FXLEN = 2.4 * 1.55 * 1000;
+const FX_IDLE_FN = [0, 1, 2, 7];
 
 const M = [
   {label: 'Перестановка', title: 'Перестановка фраз', badge: '0.4 с · 4 переноса', cmd: '«Последнюю фразу в начало»'},
@@ -71,6 +74,10 @@ export default function DemoApp({ctx}) {
   const [view, setView] = useState(() => LSget('video_view', 'auto'));
   const [vw, setVw] = useState({w: window.innerWidth, h: window.innerHeight});
   const rootRef = useRef(null), sx = useRef(null), inputRef = useRef(null);
+  // анимации событий: активное событие играет ~3.7 с, экспорт идёт по реальному прогрессу, в покое лента фраз за видео
+  const [fxOn, setFxOn] = useState(false);
+  const fxRef = useRef({}), cvRef = useRef(null), thumbImg = useRef(null);
+  useEffect(() => { if (!ctx.fx) return; fxRef.current.t0 = performance.now(); setFxOn(true); const t = setTimeout(() => setFxOn(false), FXLEN); return () => clearTimeout(t); }, [ctx.fx && ctx.fx.key]);
   // перетаскивание видео в окно
   const [drag, setDrag] = useState(false);
   useEffect(() => {
@@ -93,6 +100,7 @@ export default function DemoApp({ctx}) {
   useEffect(() => { const f = () => { setScale(Math.min(window.innerWidth / 390, window.innerHeight / 844)); setVw({w: window.innerWidth, h: window.innerHeight}); }; f(); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
   // событие функции: анимация её экрана играет один раз (как один цикл демо), потом спокойное новое состояние
   useEffect(() => { if (!S.anim) return; setPlay(true); const t = setTimeout(() => setPlay(false), 3700); return () => clearTimeout(t); }, [S.anim && S.anim.key]);
+  useEffect(() => { if (!thumb) { thumbImg.current = null; return; } const im = new Image(); im.onload = () => { thumbImg.current = im; }; im.src = thumb; }, [thumb]);
   useEffect(() => { setThumb(null); if (!S.src) return; let ok = true; grabThumb(S.src, S.faces).then((u) => { if (ok && u) setThumb(u); }); return () => { ok = false; }; }, [S.src, S.faces && S.faces.length]);
 
   const list = useMemo(() => { const all = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]; if (only) { const l = all.filter((i) => liked[i]); if (l.length) return l; } return all; }, [only, liked]);
@@ -121,6 +129,8 @@ export default function DemoApp({ctx}) {
       likeLabel: isLiked ? 'В отмеченных' : 'Отметить', likeBg: isLiked ? '#C6FF3D' : 'transparent', likeFg: isLiked ? '#0B0B0F' : '#C6FF3D', likeFill: isLiked ? '#0B0B0F' : 'none',
     };
     const real = S.phr && S.phr.length;
+    const exporting = ctx.busy && /MP4/.test(ctx.busy.t || '');
+    const fxMode = (fxOn && ctx.fx) ? 'ev' : exporting ? 'export' : (!ctx.busy && real && FX_IDLE_FN.includes(cur)) ? 'idle' : null;
     const anim = S.anim && S.anim.fn == cur ? S.anim : null;
     let scr;
     try { scr = real ? SCR[cur]({S, model: lineModel(S), anim, play: play && !!anim, busy: !!ctx.busy, pv, badge: anim ? anim.badge : '', dur: ctx.fmt(ctx.R.outDur), fmt: ctx.fmt, edir: dir, progress: ctx.prog, R: ctx.R}) : null; } catch (er) { console.error(er); scr = null; }
@@ -138,12 +148,36 @@ export default function DemoApp({ctx}) {
 <div style="position:absolute;left:0;top:504px;width:342px;height:52px;border-radius:10px;overflow:hidden;background:#141419"><div style="position:absolute;left:0;top:0;bottom:0;width:${pct}%;background:linear-gradient(90deg,#3D8BFF,#8B6CFF,#FF4FA3);transition:width .5s;border-radius:10px"></div><div class="wipe" style="position:absolute;inset:0;background:linear-gradient(100deg,transparent 35%,rgba(255,255,255,.35) 50%,transparent 65%)"></div></div>
 </div>`
       : `<div class="enter" style="position:absolute;left:0;top:0;width:342px;height:470px;--ed:${dir}">${pcFlag ? '' : `<div class="pv" data-act="upload" style="cursor:pointer">${pv}</div>`}<div class="card" style="top:${pcFlag ? 0 : 206}px;height:236px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;box-sizing:border-box;text-align:center"><span style="font-family:Unbounded,sans-serif;font-weight:800;font-size:17px">Загрузи видео</span><span style="font-size:13px;color:#A1A1AA;line-height:1.5">Перетащи файл в окно или нажми «＋ Своё видео». ИИ разберёт ролик, и функция «${esc(M[cur].title)}» покажет на нём результат.</span></div></div>`;
-    v.screen = '<div class="' + (ctx.busy ? 'busyon' : (real ? 'idle' : '')) + '">' + (scr || empty) + '</div>';
+    v.screen = fxMode ? '<div data-fx style="position:absolute;left:0;top:0;width:342px;height:562px"></div>' : '<div class="' + (ctx.busy ? 'busyon' : (real ? 'idle' : '')) + '">' + (scr || empty) + '</div>';
+    fxRef.current.mode = fxMode;
     let out = LAYOUT(v);
     out = out.replace(/<div class="ph"[^>]*><\/div>/, '').replace('0:00 / 0:48', '0:00 / ' + (S.src ? ctx.fmt(ctx.R.outDur || S.dur || 0) : '0:00'));
     if (!ctx.rec && !ctx.busy) out = out.replace(/class="wv"/g, 'class="wv-off"');
     return out;
-  }, [cur, dir, only, liked, list, thumb, texts, S, play, ctx.R, ctx.prog, ctx.rec, ctx.cmd, pcFlag, ctx.busy && ctx.busy.t, ctx.busy && ctx.busy.s, ctx.busy && ctx.busy.p]);
+  }, [cur, dir, only, liked, list, thumb, texts, S, play, ctx.R, ctx.prog, ctx.rec, ctx.cmd, pcFlag, ctx.busy && ctx.busy.t, ctx.busy && ctx.busy.s, ctx.busy && ctx.busy.p, fxOn, ctx.fx && ctx.fx.key]);
+
+  fxRef.current.fx = ctx.fx; fxRef.current.idle = ctx.fxIdle; fxRef.current.busy = ctx.busy;
+  // холст анимаций: один на всё время, вставляется в место экрана после каждой перерисовки разметки
+  useEffect(() => {
+    let cv = cvRef.current;
+    if (!cv) { cv = document.createElement('canvas'); const d = Math.min(2.5, window.devicePixelRatio || 1); cv.width = 300 * d; cv.height = 400 * d; cv.style.cssText = 'position:absolute;left:0;top:24px;width:342px;height:456px;display:block'; cv._d = d; cvRef.current = cv; }
+    const host = document.querySelector('[data-fx]');
+    if (host && cv.parentNode !== host) host.appendChild(cv);
+  });
+  useEffect(() => {
+    let raf = 0;
+    const loop = (now) => {
+      raf = requestAnimationFrame(loop);
+      const cv = cvRef.current, F = fxRef.current; if (!cv || !cv.isConnected || !F.mode) return;
+      const g = cv.getContext('2d'); g.setTransform(cv._d, 0, 0, cv._d, 0, 0);
+      const vid = document.querySelector('video') || thumbImg.current, abs = now / 1000;
+      if (F.mode == 'ev' && F.fx) drawFx(g, F.fx.name, Math.min(2.4, (now - (F.t0 || now)) / 1000 / 1.55), F.fx.data, abs, vid);
+      else if (F.mode == 'export') drawFx(g, 'export', 0, {prog: F.busy ? F.busy.p : 0, lab: F.busy ? F.busy.t : ''}, abs, vid);
+      else if (F.mode == 'idle') { const d = F.idle && F.idle(); if (d) drawFx(g, 'idle', 0, d, abs, vid); }
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, []);
 
   // прокрутка ленты чипов к выбранному, как в демо
   useEffect(() => {
