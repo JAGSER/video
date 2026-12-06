@@ -71,6 +71,24 @@ export default function DemoApp({ctx}) {
   const [view, setView] = useState(() => LSget('video_view', 'auto'));
   const [vw, setVw] = useState({w: window.innerWidth, h: window.innerHeight});
   const rootRef = useRef(null), sx = useRef(null), inputRef = useRef(null);
+  // перетаскивание видео в окно
+  const [drag, setDrag] = useState(false);
+  useEffect(() => {
+    let n = 0;
+    const hasFiles = (e) => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+    const enter = (e) => { if (!hasFiles(e)) return; e.preventDefault(); n++; setDrag(true); };
+    const over = (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; };
+    const leave = (e) => { if (!hasFiles(e)) return; n = Math.max(0, n - 1); if (!n) setDrag(false); };
+    const drop = (e) => {
+      if (!hasFiles(e)) return; e.preventDefault(); n = 0; setDrag(false);
+      const f = [...e.dataTransfer.files].find((x) => /^video\//.test(x.type) || /\.(mp4|mov|webm|m4v|mkv|avi)$/i.test(x.name));
+      if (!f) return;
+      ctx.onFile({target: {files: [f], value: ''}});
+    };
+    window.addEventListener('dragenter', enter); window.addEventListener('dragover', over); window.addEventListener('dragleave', leave); window.addEventListener('drop', drop);
+    return () => { window.removeEventListener('dragenter', enter); window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop); };
+  }, [ctx.onFile]);
+  const dropLayer = drag ? <div style={{position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(11,11,15,.85)', border: '3px dashed #C6FF3D', display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: '#C6FF3D', font: '800 22px Unbounded,Inter,sans-serif'}}>Отпусти видео здесь</div> : null;
 
   useEffect(() => { const f = () => { setScale(Math.min(window.innerWidth / 390, window.innerHeight / 844)); setVw({w: window.innerWidth, h: window.innerHeight}); }; f(); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
   // событие функции: анимация её экрана играет один раз (как один цикл демо), потом спокойное новое состояние
@@ -90,14 +108,15 @@ export default function DemoApp({ctx}) {
     return Array.from({length: n}, (_, k) => esc(cut(src[k % src.length], i == 0 ? 34 : 38)));
   };
 
+  const pcFlag = view == 'pc' || (view == 'auto' && vw.w >= 1000 && vw.w > vw.h * 1.2);
   const html = useMemo(() => {
     const only2 = only && list.length < 10, nLiked = Object.keys(liked).filter((k) => liked[k]).length, isLiked = !!liked[cur];
     const pv = (thumb ? `<img src="${thumb}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block">` : MOCK) +
       (S.src ? '' : '<span style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:9px 14px;border-radius:999px;background:#C6FF3D;color:#0B0B0F;font-size:13px;font-weight:800;white-space:nowrap;z-index:2">＋ Своё видео</span>');
     const chips = (only2 ? list : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]).map((i) => CHIP({i, label: M[i].label, liked: !!liked[i], bg: i === cur ? '#C6FF3D' : '#17171D', fg: i === cur ? '#0B0B0F' : (liked[i] ? '#C6FF3D' : '#F4F4F6')}, {})).join('');
-    const cmd = (ctx.rec || ctx.cmd) ? `<span style="font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${esc(ctx.cmd || '…')}</span>` : `<span class="cmd" style="font-size: 15px; font-weight: 500; white-space: nowrap">${M[cur].cmd}</span>`;
+    const cmd = (ctx.rec || ctx.cmd) ? `<span style="font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${esc(ctx.cmd || '…')}</span>` : `<span style="font-size: 15px; font-weight: 500; white-space: nowrap; color: #5A5A6A">Скажи или напиши правку</span>`;
     const v = {
-      say: ctx.busy ? esc(ctx.busy.t) : 'Вы говорите', sayColor: ctx.busy ? '#C6FF3D' : '#A1A1AA', pos: list.indexOf(cur) + 1, total: list.length, title: M[cur].title, chips, cmd,
+      say: ctx.busy ? esc(ctx.busy.t) : (ctx.rec ? 'Слушаю…' : 'Голосом или текстом'), sayColor: ctx.busy ? '#C6FF3D' : '#A1A1AA', pos: list.indexOf(cur) + 1, total: list.length, title: M[cur].title, chips, cmd,
       onlyLabel: only2 ? 'Все варианты' : 'Мои: ' + nLiked, onlyBg: only2 ? '#C6FF3D' : 'transparent', onlyFg: only2 ? '#0B0B0F' : '#F4F4F6', onlyBorder: only2 ? '#C6FF3D' : '#3A3A46',
       likeLabel: isLiked ? 'В отмеченных' : 'Отметить', likeBg: isLiked ? '#C6FF3D' : 'transparent', likeFg: isLiked ? '#0B0B0F' : '#C6FF3D', likeFill: isLiked ? '#0B0B0F' : 'none',
     };
@@ -105,9 +124,26 @@ export default function DemoApp({ctx}) {
     const anim = S.anim && S.anim.fn == cur ? S.anim : null;
     let scr;
     try { scr = real ? SCR[cur]({S, model: lineModel(S), anim, play: play && !!anim, busy: !!ctx.busy, pv, badge: anim ? anim.badge : '', dur: ctx.fmt(ctx.R.outDur), fmt: ctx.fmt, edir: dir, progress: ctx.prog, R: ctx.R}) : null; } catch (er) { console.error(er); scr = null; }
-    v.screen = '<div class="' + (ctx.busy ? 'busyon' : (real ? 'idle' : '')) + '">' + (scr || SCREENS[cur]({edir: dir, pv, badge: M[cur].badge, p: pFor(cur)})) + '</div>';
-    return LAYOUT(v);
-  }, [cur, dir, only, liked, list, thumb, texts, S, play, ctx.R, ctx.prog, ctx.rec, ctx.cmd, ctx.busy && ctx.busy.t]);
+    const BT = ctx.busy ? ctx.busy.t + ' ' + (ctx.busy.s || '') : '';
+    const stI = !ctx.busy ? -1 : /Claude|DeepSeek|дизайн|графи/i.test(BT) ? 3 : /разбира|речь|сцен/i.test(BT) ? 2 : /слуша|звук/i.test(BT) ? 1 : 0;
+    const stages = ['Кадры ролика', 'Звук и речь', 'Сцены, лицо, субтитры', 'Графика монтажа'];
+    const steps = stages.map((t, i) => `<div style="display:flex;align-items:center;gap:10px;height:30px;font-size:13px;font-weight:600;color:${i < stI ? '#F4F4F6' : i == stI ? '#C6FF3D' : '#5A5A6A'}"><span style="position:relative;width:18px;height:18px;border-radius:50%;border:2px solid ${i <= stI ? '#C6FF3D' : '#3A3A46'};box-sizing:border-box;flex:none;${i < stI ? 'background:#C6FF3D' : ''}">${i == stI ? '<span class="ring" style="position:absolute;inset:-2px;border-radius:50%;border:2px solid #C6FF3D"></span>' : ''}${i < stI ? '<svg width="10" height="10" viewBox="0 0 24 24" style="position:absolute;left:2px;top:2px" fill="none" stroke="#0B0B0F" stroke-width="4" stroke-linecap="round"><path d="M4 12l5 5L20 6"/></svg>' : ''}</span>${t}${i == stI ? '<span class="dot" style="margin-left:auto"></span>' : ''}</div>`).join('');
+    const eqC = ['#C6FF3D', '#3D8BFF', '#8B6CFF', '#FF4FA3', '#FF7A1A'];
+    const eq = Array.from({length: 28}, (_, i) => `<span class="bob" style="width:6px;height:${18 + ((i * 37) % 26)}px;border-radius:3px;background:${eqC[i % 5]};animation-delay:${((i * 0.07) % 0.6).toFixed(2)}s"></span>`).join('');
+    const pct = Math.round((ctx.busy && ctx.busy.p || 0) * 100);
+    const empty = ctx.busy
+      ? `<div style="position:absolute;left:0;top:0;width:342px;height:562px">
+<div class="pv">${pv}<div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(11,11,15,0) 40%,rgba(11,11,15,.55))"></div><div class="scan" style="position:absolute;left:0;top:0;width:3px;height:100%;background:#C6FF3D;box-shadow:0 0 18px 4px rgba(198,255,61,.7);z-index:3"></div><div class="wipe" style="position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(198,255,61,.18) 50%,transparent 70%)"></div><div class="pbar"><div style="animation:none;transform:scaleX(${(pct / 100).toFixed(2)});transition:transform .5s"></div></div><div class="ai"><span class="dot"></span>${esc(ctx.busy.t)}</div><div class="spd" style="animation:none">${pct}%</div></div>
+<div class="card" style="top:206px;height:236px;padding:16px;box-sizing:border-box"><span class="lbl" style="left:16px;top:14px">ИИ РАЗБИРАЕТ РОЛИК</span><div style="position:absolute;left:16px;right:16px;top:36px;display:flex;align-items:center;justify-content:center;gap:4px;height:46px">${eq}</div><div style="position:absolute;left:16px;right:16px;top:92px">${steps}</div></div>
+<div style="position:absolute;left:0;top:504px;width:342px;height:52px;border-radius:10px;overflow:hidden;background:#141419"><div style="position:absolute;left:0;top:0;bottom:0;width:${pct}%;background:linear-gradient(90deg,#3D8BFF,#8B6CFF,#FF4FA3);transition:width .5s;border-radius:10px"></div><div class="wipe" style="position:absolute;inset:0;background:linear-gradient(100deg,transparent 35%,rgba(255,255,255,.35) 50%,transparent 65%)"></div></div>
+</div>`
+      : `<div class="enter" style="position:absolute;left:0;top:0;width:342px;height:470px;--ed:${dir}">${pcFlag ? '' : `<div class="pv" data-act="upload" style="cursor:pointer">${pv}</div>`}<div class="card" style="top:${pcFlag ? 0 : 206}px;height:236px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;box-sizing:border-box;text-align:center"><span style="font-family:Unbounded,sans-serif;font-weight:800;font-size:17px">Загрузи видео</span><span style="font-size:13px;color:#A1A1AA;line-height:1.5">Перетащи файл в окно или нажми «＋ Своё видео». ИИ разберёт ролик, и функция «${esc(M[cur].title)}» покажет на нём результат.</span></div></div>`;
+    v.screen = '<div class="' + (ctx.busy ? 'busyon' : (real ? 'idle' : '')) + '">' + (scr || empty) + '</div>';
+    let out = LAYOUT(v);
+    out = out.replace(/<div class="ph"[^>]*><\/div>/, '').replace('0:00 / 0:48', '0:00 / ' + (S.src ? ctx.fmt(ctx.R.outDur || S.dur || 0) : '0:00'));
+    if (!ctx.rec && !ctx.busy) out = out.replace(/class="wv"/g, 'class="wv-off"');
+    return out;
+  }, [cur, dir, only, liked, list, thumb, texts, S, play, ctx.R, ctx.prog, ctx.rec, ctx.cmd, pcFlag, ctx.busy && ctx.busy.t, ctx.busy && ctx.busy.s, ctx.busy && ctx.busy.p]);
 
   // прокрутка ленты чипов к выбранному, как в демо
   useEffect(() => {
@@ -118,7 +154,7 @@ export default function DemoApp({ctx}) {
 
   const onClick = (e) => {
     const da = e.target.closest('[data-act]');
-    if (da) { e.stopPropagation(); return ctx.act(da.dataset.act, da.dataset.arg); }
+    if (da) { e.stopPropagation(); if (da.dataset.act == 'upload') return ctx.fileRef.current && ctx.fileRef.current.click(); if (da.dataset.act == 'mp4') return S.src && ctx.exportMp4(); return ctx.act(da.dataset.act, da.dataset.arg); }
     const t = e.target.closest('[data-pick],[data-click],.pv');
     if (!t) return;
     if (t.dataset.pick != null) { const i = +t.dataset.pick; setDir(i > cur ? '40px' : '-40px'); setMode(i); return; }
@@ -164,16 +200,18 @@ export default function DemoApp({ctx}) {
       <div style={{width: colW, height: vidH, flex: 'none', overflow: 'hidden'}}><div ref={rootRef} style={{transform: `scale(${sc})`, transformOrigin: 'top left', width: 390}} onClick={onPc} onTouchStart={swStart} onTouchEnd={swEnd} onMouseDown={swStart} onMouseUp={swEnd} dangerouslySetInnerHTML={{__html: left}}/></div>
       <div style={{width: vidW, height: vidW * 16 / 9, flex: 'none', borderRadius: 18, overflow: 'hidden', background: '#000', position: 'relative'}}>
         {S.src ? <Player ref={ctx.player} component={Montage} inputProps={ctx.inputProps} durationInFrames={ctx.durF} fps={ctx.FPS} compositionWidth={1080} compositionHeight={1920} style={{width: '100%', height: '100%'}} controls acknowledgeRemotionLicense/>
-          : <div onClick={() => ctx.fileRef.current && ctx.fileRef.current.click()} style={{position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, cursor: 'pointer', color: '#A1A1AA', font: '700 14px Inter,system-ui,sans-serif'}}><span style={{padding: '12px 18px', borderRadius: 999, background: '#C6FF3D', color: '#0B0B0F', fontWeight: 800}}>＋ Своё видео</span>видео появится здесь</div>}
+          : <div onClick={() => ctx.fileRef.current && ctx.fileRef.current.click()} style={{position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, cursor: 'pointer', color: '#A1A1AA', font: '700 14px Inter,system-ui,sans-serif'}}><i style={{fontStyle: 'normal', fontSize: 40, color: '#C6FF3D'}}>⇩</i><span style={{color: '#F4F4F6', fontWeight: 800, fontSize: 16}}>Перетащи видео сюда</span>или нажми «＋ Своё видео» слева</div>}
       </div>
       <div style={{width: colW, height: vidH, flex: 'none', overflow: 'visible'}}><div style={{transform: `scale(${sc})`, transformOrigin: 'top left', width: 390}} onClick={onPc} onTouchStart={swStart} onTouchEnd={swEnd} onMouseDown={swStart} onMouseUp={swEnd} dangerouslySetInnerHTML={{__html: right}}/></div>
       {viewToggle}
       {overlays}
+      {dropLayer}
     </div>;
   }
 
   return <div style={{position: 'fixed', inset: 0, background: '#0B0B0F', overflow: 'hidden'}}>
     {pcAuto || view != 'auto' ? viewToggle : null}
+    {dropLayer}
     <div ref={rootRef} style={{position: 'absolute', left: '50%', top: 0, width: 390, height: 844, marginLeft: -195, transform: `scale(${scale})`, transformOrigin: 'top center'}}
       onClick={onClick} onTouchStart={swStart} onTouchEnd={swEnd} onMouseDown={swStart} onMouseUp={swEnd}
       dangerouslySetInnerHTML={{__html: html}}/>
