@@ -84,6 +84,11 @@ FX.export=(t,a)=>{const fill=cl(D.prog||0);vid(MV.x,MV.y,MV.w,MV.h,{prog:fill});
 /* 15 Воспроизведение: лента фраз (по настоящему времени) */
 FX.idle=(t,a)=>{const all=D.all||[],n=all.length;if(!n)return;const ai=Math.max(0,Math.min(n-1,D.ai||0)),fr=cl(D.af||0),e=io(cl(fr/.18));vid(MV.x,MV.y,MV.w,MV.h,{prog:D.p||0});for(let j=-3;j<=3;j++){const i=ai+j;if(i<0||i>=n)continue;const d=j-(1-e)*0;const dd=j+(1-e)*1,y=250+dd*40,ad=Math.abs(dd);if(ad>3)continue;chip(all[i],150,y,CL[i%5],{s:lp(1.3,1,cl(ad)),dim:ad>.6,a:1-ad/3.2})}};
 
+
+function note(x,y,sx,sy,col,lab){c.save();c.translate(x,y);c.scale(sx||1,sy||1);const w=tw(lab,12)+34;rr(-w/2,-13,w,26,13);c.fillStyle=col||O;c.fill();c.strokeStyle=BGC;c.lineWidth=2;for(let i=0;i<3;i++){const h=[6,11,7][i];c.beginPath();c.moveTo(-w/2+11+i*4,-h/2);c.lineTo(-w/2+11+i*4,h/2);c.stroke()}txt(lab,8,1,12,BGC);c.restore()}
+/* 11 Звук: звуки по склейкам (моменты и названия из звуковой дорожки графики) */
+FX.sounds=t=>{vid(SV.x,SV.y,SV.w,SV.h,{prog:k(t,.06,1)});const S=lay(DUR,14,286,3);S.forEach((s,i)=>bar(s.x,262,s.w,30,s.c,{lab:s.w>14?String(i+1):''}));const L2=(D.list||[]).slice(0,6),cols=[O,P,V,B,L,O];const hp=k(t,.06,1),hx=14+272*hp;L2.forEach((sd,i)=>{const x=14+272*cl(sd.f),tt=.06+cl(sd.f),p=k(t,tt,.16),sq=k(t,tt+.16,.12);if(p<=0)return;const y=lp(170,240-(i%2)*26,i2(p));note(x,y,1+.18*sn(sq),1-.18*sn(sq),cols[i],sd.n);if(p>=1){c.save();c.strokeStyle=cols[i];c.lineWidth=2;c.beginPath();c.moveTo(x,y+13);c.lineTo(x,262);c.stroke();c.restore()}});if(hp<1)head(hx,262,30);A(k(t,1.1,.2),()=>txt('звуков: '+(D.n||L2.length),150,330,14,L))};
+
 function drawFx(ctx,name,t,data,abs,video){c=ctx;D=data||{};VID=video||null;if(D.ph){PH=D.ph;DUR=D.dur||PH.map(()=>1)}if(D.ps){PS=D.ps;PG=D.pg}c.save();c.clearRect(0,0,300,400);try{FX[name](t,abs||0)}catch(e){console.error('fx',name,e)}c.restore()}
 
 export {drawFx};

@@ -198,6 +198,7 @@ ${subs}
       const styleId = forceStyle || (stylesRef.current.some((x) => x.id == an.style) ? an.style : (stylesRef.current[0] || {}).id);
       const res = await buildOverlay({...st, dur}, an, styleId, (t, round, i) => setBusy((b) => ({t: t || (b && b.t) || 'Claude рисует…', s: round ? 'Правка по замечаниям проверки' : 'Один вызов на весь ролик, обычно 1-2 минуты' + (i != null ? ' · ' + i * 3 + ' с' : ''), p: Math.min(0.95, 0.3 + (round || 0) * 0.2 + (i || 0) * 0.004)})));
       update((s) => { s.overlay = res.overlay; s.soundUrl = res.soundUrl; s.styleId = styleId; }, false);
+      try { const pl = makeSoundWav.last || [], RU2 = {swipe: 'свайп', whoosh: 'вжух', pop: 'поп', thud: 'удар', hit: 'удар', click: 'щелчок', tick: 'тик', ding: 'дзынь', boom: 'бум', rise: 'нарастание', snap: 'щелчок'}; const T0 = SRef.current.dur || 1; if (pl.length) setTimeout(() => fxE('sounds', {list: pl.slice().sort((a, b) => a.t - b.t).slice(0, 6).map((x) => ({f: x.t / T0, n: RU2[x.name] || String(x.name).slice(0, 8)})), n: pl.length, ph: (SRef.current.phr || []).map((p) => p.text), dur: (SRef.current.phr || []).map((p) => Math.max(0.3, p.e - p.s))}), 400); } catch (er) {}
       setBusy(null); toast('✨ Готово: стиль «' + (stylesRef.current.find((x) => x.id == styleId)?.name || styleId) + '»', true, 4000); seek(0);
     } catch (e) { setBusy(null); toast('Ошибка: ' + e.message, false, 7000); console.error(e); }
   }
@@ -231,6 +232,7 @@ ${subs}
       if (!code) throw new Error('Claude не прислал код');
       let soundUrl = null; try { soundUrl = makeSoundWav(compile(ov.lib, code), makeK(ov.brief), st.dur); } catch (e) {}
       update((s) => { s.overlay = {...ov, code}; s.soundUrl = soundUrl; });
+      try { const pl = makeSoundWav.last || [], RU2 = {swipe: 'свайп', whoosh: 'вжух', pop: 'поп', thud: 'удар', hit: 'удар', click: 'щелчок', tick: 'тик', ding: 'дзынь', boom: 'бум', rise: 'нарастание', snap: 'щелчок'}; const T0 = SRef.current.dur || 1; if (pl.length) setTimeout(() => fxE('sounds', {list: pl.slice().sort((a, b) => a.t - b.t).slice(0, 6).map((x) => ({f: x.t / T0, n: RU2[x.name] || String(x.name).slice(0, 8)})), n: pl.length, ph: (SRef.current.phr || []).map((p) => p.text), dur: (SRef.current.phr || []).map((p) => Math.max(0.3, p.e - p.s))}), 400); } catch (er) {}
       setBusy(null); toast('✅ Готово', true);
     } catch (e) { setBusy(null); toast('Не вышло: ' + e.message, false, 6000); }
   }

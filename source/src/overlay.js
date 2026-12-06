@@ -154,14 +154,14 @@ export function selfCheck(rt, fns, duration) {
 // звуки ролика: sound(s) из кода Claude → WAV
 export function makeSoundWav(fns, rt, duration) {
   if (!fns.sound) return null;
-  const R = 44100, len = Math.ceil(duration * R), out = new Float32Array(len), lib = SFX_LIB(R); let count = 0;
+  const R = 44100, len = Math.ceil(duration * R), out = new Float32Array(len), lib = SFX_LIB(R); let count = 0; const played = []; makeSoundWav.last = played;
   const s = {
     names: lib.names, duration, subs: rt.K.subs, when: (q, n, d) => rt.K.when(q, n, d),
     rand: (seed) => { let x = (seed | 0) || 1; return () => ((x = (x * 16807) % 2147483647) / 2147483647); },
     play(t, name, gain = 0.15, o = {}) {
       const b = lib.get(name); if (!b || !(t >= 0) || count >= 120) return;
       gain = Math.max(0, Math.min(0.4, +gain || 0)); const k = Math.max(0.5, Math.min(2, +(o.pitch || 1)));
-      const o0 = Math.round(t * R), n = Math.floor(b.length / k); count++;
+      const o0 = Math.round(t * R), n = Math.floor(b.length / k); count++; played.push({t, name});
       for (let i = 0; i < n && o0 + i < len; i++) { const x = i * k, j = x | 0, f = x - j; out[o0 + i] += ((b[j] || 0) * (1 - f) + (b[j + 1] || 0) * f) * gain; }
     },
   };
