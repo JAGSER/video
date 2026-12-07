@@ -111,7 +111,7 @@ export function capsOut(ph, words, scenes) {
   for (const P of ph) {
     const W = words[P.v] || []; const list = [];
     for (let i = P.i0; i <= P.i1 && i < W.length; i++) {
-      const w = W[i]; if (!w) continue;
+      const w = W[i]; if (!w) continue; if (P.fix && P.fix[i] === '') continue;
       const mid = (w.t0 + w.t1) / 2, T0 = mapT(P.v, Math.max(w.t0, mid - 0.12)); if (T0 == null) continue;
       const T1 = mapT(P.v, Math.min(w.t1, mid + 0.4)); list.push({w: String((P.fix && P.fix[i]) || w.w).replace(/[.,;:…]+$/, '').replace(/^[«"]+|[»"]+$/g, ''), T0, T1: T1 == null ? T0 + 0.25 : Math.max(T0 + 0.05, T1), key: (P.key || []).includes(i)});
     }

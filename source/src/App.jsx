@@ -687,7 +687,7 @@ ${subs}
         try { const v = document.createElement('video'); v.src = url; await new Promise((r) => { v.onloadedmetadata = r; v.onerror = r; setTimeout(r, 5000); }); if (v.duration && isFinite(v.duration)) k = v.duration / (s1 - s0); } catch (e) {}
         update((st) => { if (st.ai) st.ai = {...st.ai, omni: [...(st.ai.omni || []), {v: cl.v, s0, s1, url, k, prompt: it.prompt}]}; }, false);
         toast(tr('Сцена ', 'Scene ') + (i + 1) + tr(' стилизована', ' styled'), true, 3000);
-      } catch (e) { toast('Gemini: ' + (e.message || e), false, 5000); }
+      } catch (e) { console.warn('omni', e); window.__omniErr = String(e && e.message || e); toast('Gemini: ' + (e.message || e), false, 6000); }
     }
   }
   // поменять только стиль титров или звуки, не пересобирая монтаж
@@ -739,7 +739,7 @@ ${subs}
   }
 
 
-  useEffect(() => { window.__ai = AI; window.__app = {aiMontage, aiSet, capsRef, S, R, T, proxies, fastU, delPiece, smartCut, run, seek, exportMp4, fx: fxE, proc, setBusy, afterGraphics, inject: (o) => update((s) => Object.assign(s, o), false)}; });
+  useEffect(() => { window.__ai = {...AI, cutClip, omniStyle}; window.__app = {aiMontage, aiSet, capsRef, S, R, T, proxies, fastU, delPiece, smartCut, run, seek, exportMp4, fx: fxE, proc, setBusy, afterGraphics, inject: (o) => update((s) => Object.assign(s, o), false)}; });
   const view = preview ? preview.r : R;
   const C = comp(S);
   const durF = Math.max(1, Math.round(view.outDur * FPS));
