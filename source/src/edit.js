@@ -48,11 +48,11 @@ function subtract(r, hs) {
 // ролик из списка кусков исходника (в их порядке)
 export function buildRanges(S, ranges) {
   const hs = holes(S), segs = []; let o = 0;
-  ranges.forEach((r) => subtract(r, hs).forEach(([s, e]) => { const L = segs[segs.length - 1]; if (L && Math.abs(L.e - s) < 0.002) L.e = e; else segs.push({s, e}); }));
+  ranges.forEach((r) => { const v = r.v || 0; (v ? [[r.s, r.e]] : subtract(r, hs)).forEach(([s, e]) => { const L = segs[segs.length - 1]; if (L && (L.v || 0) == v && Math.abs(L.e - s) < 0.002) L.e = e; else segs.push(v ? {s, e, v} : {s, e}); }); });
   segs.forEach((g) => { g.o = o; o += g.e - g.s; });
-  const mapOut = (t) => { for (const g of segs) if (t >= g.s - 0.001 && t <= g.e + 0.001) return g.o + Math.max(0, t - g.s); return null; };
+  const mapOut = (t, v = 0) => { for (const g of segs) if ((g.v || 0) == v && t >= g.s - 0.001 && t <= g.e + 0.001) return g.o + Math.max(0, t - g.s); return null; };
   const words = [];
-  segs.forEach((g) => (S.words || []).forEach((w) => { const m = w.s + Math.min(0.05, (w.e - w.s) / 2); if (m >= g.s && m < g.e) words.push({...w, os: g.o + w.s - g.s, oe: g.o + Math.min(w.e, g.e) - g.s}); }));
+  segs.forEach((g) => !g.v && (S.words || []).forEach((w) => { const m = w.s + Math.min(0.05, (w.e - w.s) / 2); if (m >= g.s && m < g.e) words.push({...w, os: g.o + w.s - g.s, oe: g.o + Math.min(w.e, g.e) - g.s}); }));
   words.sort((a, b) => a.os - b.os);
   const chunks = []; let cur = [];
   for (const x of words) { const last = cur[cur.length - 1]; if (cur.length && (cur.length >= 3 || x.os - last.oe > 0.6 || /[.,!?…;:]$/.test(last.w))) { chunks.push(cur); cur = []; } cur.push(x); }
@@ -64,6 +64,8 @@ export function buildRanges(S, ranges) {
 // порядок кусков: сцены в выбранном порядке без удалённых, иначе весь ролик
 export function baseRanges(S) {
   const sc = S.scenes || [];
+  // простой режим: куски по порядку, из любого из загруженных видео
+  if (S.vids && S.vids.length) return sc.length ? sc.map((p) => ({s: p.s, e: p.e, v: p.v || 0})) : [{s: 0, e: S.dur}];
   if (sc.length > 1 && S.scOrder) { const dr = new Set(S.scDrop || []); return S.scOrder.filter((i) => sc[i] && !dr.has(i)).map((i) => ({s: sc[i].s, e: sc[i].e})); }
   return [{s: 0, e: S.dur}];
 }
@@ -74,7 +76,7 @@ export function derive(S) {
   const phrSegs = [];
   (S.phr || []).forEach((p) => { const o = r.mapOut(p.s + Math.min(0.05, (p.e - p.s) / 2)); if (o != null) phrSegs.push({id: p.id, o, d: p.e - p.s}); });
   phrSegs.sort((a, b) => a.o - b.o);
-  const mapOut = (t) => { const v = r.mapOut(t); if (v != null) return v; const nx = r.segs.find((g) => g.s > t); return nx ? nx.o : r.outDur; };
+  const mapOut = (t, vi = 0) => { const v = r.mapOut(t, vi); if (v != null) return v; const nx = r.segs.find((g) => (g.v || 0) == vi && g.s > t); return nx ? nx.o : r.outDur; };
   return {...r, pieces: r.segs.map((g) => ({s: g.s, e: g.e, keep: true})), inserts: [], phrSegs, mapOut};
 }
 

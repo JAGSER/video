@@ -1,8 +1,18 @@
 import React from 'react';
-import {AbsoluteFill, Sequence, useCurrentFrame, useVideoConfig, spring, interpolate} from 'remotion';
+import {AbsoluteFill, Sequence, useCurrentFrame, useVideoConfig, spring, interpolate, Html5Video} from 'remotion';
 import {Video, Audio} from '@remotion/media';
 import {makeK, compile, drawFrame, setFrame} from './overlay.js';
 import {Intro, Transitions, camBoost} from './fx.jsx';
+import {capLayer, tstyle} from './ai/titles.js';
+import {SFX, sfxUrl} from './ai/sfx.js';
+
+// титры ИИ-монтажа: тот же слой, что в плеере, кадр считается от номера кадра
+function Caps({caps, styleId, flashes}) {
+  const f = useCurrentFrame(), {fps} = useVideoConfig(), ref = React.useRef(null), L = React.useRef(null);
+  React.useLayoutEffect(() => { if (!ref.current) return; if (!L.current) L.current = capLayer(ref.current); L.current.set(caps || [], tstyle(styleId), {flashes}); L.current.at(f / fps); });
+  React.useEffect(() => () => { if (L.current) { L.current.destroy(); L.current = null; } }, []);
+  return <AbsoluteFill ref={ref} style={{pointerEvents: 'none'}}/>;
+}
 
 export const FPS = 30;
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -218,7 +228,7 @@ function camAt(T, segIdx, inserts, jumpZoom) {
   return {z, x, y};
 }
 
-export const Montage = ({src, segs = [], inserts = [], chunks = [], subStyle = 'karaoke', subPos = null, subSize = 1, jumpZoom = true, outDur = 1, theme = {}, overlay = null, soundUrl = null, intro = null, trans = null, etype = null}) => {
+export const Montage = ({h5 = false, src, srcs = null, segs = [], inserts = [], chunks = [], subStyle = 'karaoke', subPos = null, subSize = 1, jumpZoom = true, outDur = 1, theme = {}, overlay = null, soundUrl = null, intro = null, trans = null, etype = null, caps = null, capStyle = null, sfx = null, flashes = null, overlays = null}) => {
   const f = useCurrentFrame(), {fps, width, height} = useVideoConfig(), T = f / fps;
   let segIdx = 0; segs.forEach((g, i) => { if (T >= g.o) segIdx = i; });
   const cam = camAt(T, segIdx, inserts, jumpZoom && etype != 'cinema' && etype != 'calm'); cam.z *= camBoost(T, segs, etype) || 1;
@@ -226,8 +236,12 @@ export const Montage = ({src, segs = [], inserts = [], chunks = [], subStyle = '
   return <AbsoluteFill style={{background: '#000', overflow: 'hidden'}}>
     <AbsoluteFill style={{transform: `translate(${cam.x}px,${cam.y}px) scale(${cam.z})`, transformOrigin: `${width / 2}px ${height * 0.42}px`}}>
       {src ? segs.map((g, i) => <Sequence key={i + ':' + g.s} from={Math.round(g.o * fps)} durationInFrames={Math.max(1, Math.round((g.e - g.s) * fps))} premountFor={15}>
-        <Video src={src} trimBefore={Math.round(g.s * fps)} objectFit="cover" style={{width: '100%', height: '100%'}}/>
+        {h5 ? <Html5Video src={g.v && srcs && srcs[g.v] ? srcs[g.v] : src} trimBefore={Math.round(g.s * fps)} style={{width: '100%', height: '100%', objectFit: 'cover'}}/>
+          : <Video src={g.v && srcs && srcs[g.v] ? srcs[g.v] : src} trimBefore={Math.round(g.s * fps)} objectFit="cover" style={{width: '100%', height: '100%'}}/>}
       </Sequence>) : null}
+      {(overlays || []).map((x, i) => <Sequence key={'ov' + i} from={Math.round(x.o * fps)} durationInFrames={Math.max(1, Math.round(x.d * fps))} premountFor={15}>
+        <Video src={x.url} trimBefore={Math.round(x.from * fps)} muted objectFit="cover" style={{width: '100%', height: '100%'}}/>
+      </Sequence>)}
     </AbsoluteFill>
     {trans || etype ? <Transitions segs={segs} trans={trans} etype={etype}/> : null}
     <Overlay ov={overlay} srcT={srcT}/>
@@ -237,7 +251,8 @@ export const Montage = ({src, segs = [], inserts = [], chunks = [], subStyle = '
       {n.sfx == 'pop' || n.sfx == 'thud' ? <Audio src={n.sfx == 'pop' ? 'a/pop.wav' : 'a/thud.wav'} volume={n.sfx == 'thud' ? 0.35 : 0.22}/> : null}
     </Sequence>)}
     {soundUrl ? segs.map((g, i) => <Sequence key={'sfx' + i + ':' + g.s} from={Math.round(g.o * fps)} durationInFrames={Math.max(1, Math.round((g.e - g.s) * fps))}><Audio src={soundUrl} trimBefore={Math.round(g.s * fps)}/></Sequence>) : null}
+    {(caps && caps.length && capStyle) || (flashes && flashes.length) ? <Caps caps={caps} styleId={capStyle} flashes={flashes}/> : null}
+    {(sfx || []).map((x, i) => { const st = Math.max(0, Math.round((x.T - (SFX[x.id] ? SFX[x.id].at : 0)) * fps)); return <Sequence key={'ai' + i} from={st} durationInFrames={Math.max(1, Math.round(3 * fps))} layout="none"><Audio src={sfxUrl(x.id)} volume={x.vol}/></Sequence>; })}
     {intro ? <Intro intro={intro}/> : null}
-    <div style={{position: 'absolute', left: 0, top: 0, height: 10, width: `${clamp(T / outDur) * 100}%`, background: theme.accent || '#FFD43B'}}/>
   </AbsoluteFill>;
 };

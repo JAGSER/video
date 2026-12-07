@@ -10,6 +10,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@remotion/media": "^4.0.544",
     "@remotion/player": "^4.0.544",
     "@remotion/web-renderer": "^4.0.544",

@@ -1,0 +1,81 @@
+/* Титры: движок из проекта «Субтитры для вертикали». Разметка: .ttl > .sub > .w (слово) > .i (оформление) > .c (буква).
+   Классы на слове: .on (сказано), .cur (звучит сейчас), .key (ключевое). Анимации и переходы двигает скрипт по времени ролика. */
+.ttl{position:absolute;inset:0;pointer-events:none;container-type:size;overflow:hidden;z-index:3}
+.ttl .sub{--fg:#fff;--ac:#FFE14D;--acf:#111;--k:var(--ac);--kf:#111;--s:9;--top:63%;--z:1;--st:#000;--sw:.08em;--sh:rgba(0,0,0,.55);--bx:rgba(0,0,0,.72);--dim:rgba(255,255,255,.45);--lh:1.08;position:absolute;left:7%;right:7%;top:var(--top);display:flex;flex-wrap:wrap;justify-content:center;align-content:flex-start;align-items:baseline;gap:.1em .26em;text-align:center;font-size:calc(var(--s) * var(--z) * var(--fit,1) * 1cqw);line-height:var(--lh);color:var(--fg);-webkit-font-smoothing:antialiased}
+.ttl .w{display:inline-block;position:relative;white-space:nowrap}
+.ttl .i{display:inline-block;position:relative;transition:color .15s,background-color .15s,background-size .3s ease,opacity .2s,filter .2s,transform .22s cubic-bezier(.3,1.6,.5,1)}
+.ttl .c{white-space:pre}
+.ttl .up{text-transform:uppercase}
+.ttl .low{text-transform:lowercase}
+
+/* Шрифты (лежат в приложении) */
+.ttl .f-mont{font-family:'TMont',sans-serif;font-weight:900;letter-spacing:-.01em}
+.ttl .f-onest{font-family:'TOnest',sans-serif;font-weight:800}
+.ttl .f-golos{font-family:'TGolos',sans-serif;font-weight:700}
+.ttl .f-golosr{font-family:'TGolos',sans-serif;font-weight:500}
+.ttl .f-interb{font-family:'TInterT',sans-serif;font-weight:800;letter-spacing:-.015em}
+.ttl .f-playfair{font-family:'TPlayf',serif;font-style:italic;font-weight:500}
+.ttl .f-fira{font-family:'TFira',sans-serif;font-weight:800}
+
+/* Появление слова */
+@keyframes kTo{to{opacity:1;transform:none}}
+@keyframes kToF{to{opacity:1;transform:none;filter:none}}
+@keyframes kFade{to{opacity:1}}
+.ttl .e-fade .w{opacity:0}
+.ttl .e-fade .w.on{animation:kFade .4s ease forwards}
+.ttl .e-pop .w{opacity:0;transform:scale(.35)}
+.ttl .e-pop .w.on{animation:kTo .3s cubic-bezier(.3,1.7,.5,1) forwards}
+.ttl .e-rise .w{opacity:0;transform:translateY(.45em)}
+.ttl .e-rise .w.on{animation:kTo .32s cubic-bezier(.2,.9,.3,1.15) forwards}
+.ttl .e-blur .w{opacity:0;filter:blur(8px);transform:scale(1.08)}
+.ttl .e-blur .w.on{animation:kToF .8s cubic-bezier(.2,.7,.2,1) forwards}
+.ttl .e-punch .w{opacity:0;transform:scale(2.2);filter:blur(5px)}
+.ttl .e-punch .w.on{animation:kToF .3s cubic-bezier(.2,1.4,.4,1) forwards}
+
+/* Плашки: обнимают фразу */
+.ttl .b-plate,.ttl .b-plate2{left:50%;right:auto;width:max-content;max-width:84%;transform:translateX(-50%);padding:.42em .62em;border-radius:.45em}
+.ttl .b-plate{background:var(--bx)}
+.ttl .b-plate2{background:rgba(255,255,255,.95);color:#111;box-shadow:0 .2em .6em rgba(0,0,0,.22)}
+
+/* Текст */
+.ttl .x-soft{text-shadow:0 .02em .05em rgba(0,0,0,.38),0 .04em .2em var(--sh)}
+.ttl .x-deep{text-shadow:0 .05em .1em rgba(0,0,0,.6),0 .1em .5em rgba(0,0,0,.45)}
+.ttl .x-stroke{-webkit-text-stroke:var(--sw) var(--st);paint-order:stroke fill}
+.ttl .x-hard{text-shadow:0 .07em 0 var(--st)}
+
+/* Режимы */
+.ttl .m-kara .w .i{color:var(--dim)}
+.ttl .m-kara .w.on .i{color:var(--fg)}
+.ttl .m-one .w:not(.cur){display:none}
+
+/* Ключевое слово */
+.ttl .k-color .w.key .i{color:var(--k)}
+.ttl .k-serif .w.key .i{font-family:'TPlayf',serif;font-style:italic;font-weight:500;text-transform:none;letter-spacing:0;color:var(--k)}
+.ttl .k-bold .w.key .i{font-weight:700}
+.ttl .k-marker .w.key .i{padding:0 .1em;background:linear-gradient(var(--k),var(--k)) no-repeat 0 90%/0% 42%;transition:background-size .45s ease .1s}
+.ttl .k-marker .w.key.on .i{background-size:100% 42%}
+
+/* Текущее слово */
+.ttl .a-color .w.cur .i{color:var(--ac)}
+.ttl .a-scale{column-gap:.36em}
+.ttl .a-scale .w.cur .i{color:var(--ac);transform:scale(1.1)}
+.ttl .a-under .i{padding-bottom:.05em;background:linear-gradient(var(--ac),var(--ac)) no-repeat 0 100%/0% .09em}
+.ttl .a-under .w.cur .i{background-size:100% .09em}
+
+/* «Блогер»: мелкие бегущие слова, ключевое огромное узкое наклонное голубое со свечением (как в ролике-образце) */
+.ttl .s-blog{gap:.12em .24em;align-items:center}
+.ttl .s-blog .ln{display:flex;flex-wrap:wrap;justify-content:center;gap:.1em .26em;flex-basis:100%}
+.ttl .s-blog .kg{display:flex;flex-wrap:nowrap;justify-content:center;gap:0 .2em;flex-basis:100%;font-family:'TFira',sans-serif;font-weight:800;text-transform:uppercase;font-size:3.1em;line-height:.92;letter-spacing:-.005em;margin:.02em 0 .04em}
+.ttl .s-blog .kg .i{color:var(--k);transform:skewX(-9deg);text-shadow:0 .02em 0 #0d3a7a,0 0 .12em rgba(80,170,255,.75),0 0 .4em rgba(40,120,255,.45)}
+.ttl .s-blog .w{opacity:0}
+.ttl .s-blog .w.on{animation:kFade .22s ease forwards}
+.ttl .s-blog .kg .w{opacity:0;transform:translateX(-.35em);filter:blur(10px)}
+.ttl .s-blog .kg .w.on{animation:kToF .42s cubic-bezier(.2,.8,.2,1) forwards}
+.ttl .s-blog .post.pill{opacity:0;background:rgba(18,26,52,.55);border:.06em solid rgba(150,195,255,.55);border-radius:1em;padding:.1em .7em .16em;flex-basis:auto;margin:0 auto}
+.ttl .s-blog .post.pill.blue{background:#2a3df0;border-color:#5f8bff;text-transform:uppercase;font-size:.8em;font-weight:700;letter-spacing:.02em}
+
+/* световая вспышка на смене смыслового блока */
+.ttl .flash{position:absolute;inset:0;pointer-events:none;opacity:0}
+.ttl .flash b{position:absolute;inset:0;background:radial-gradient(ellipse 60% 38% at 50% 46%,#fff 0%,rgba(255,255,255,.92) 22%,rgba(225,236,255,.55) 48%,rgba(190,210,255,.18) 75%,rgba(190,210,255,0) 100%)}
+
+.ttl .s-blog .post.pill.on{opacity:1}
