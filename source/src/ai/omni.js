@@ -26,7 +26,7 @@ export async function omniStyle(clip, prompt, ar, onWait) {
   for (let i = 0; i < 200; i++) {
     await new Promise((res) => setTimeout(res, 4000)); onWait && onWait(i);
     const q = await fetch(BASE + '/montage-omni-job?id=' + j.job).then((x) => x.json()).catch(() => null);
-    if (q && q.done) { if (q.error) throw new Error(q.error); const f = await fetch(BASE + '/montage-omni-file?id=' + j.job); if (!f.ok) throw new Error('файл не скачался'); return await f.blob(); }
+    if (q && q.done) { if (q.error) throw new Error(/region/i.test(q.error) ? 'Google не даёт править загруженное видео из страны, где стоит сервер (Нидерланды)' : q.error); const f = await fetch(BASE + '/montage-omni-file?id=' + j.job); if (!f.ok) throw new Error('файл не скачался'); return await f.blob(); }
   }
   throw new Error('Omni не ответил вовремя');
 }

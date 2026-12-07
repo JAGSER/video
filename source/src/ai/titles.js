@@ -41,7 +41,7 @@ export function capIndexAt(caps, T) { for (let i = 0; i < caps.length; i++) { if
 export function capLayer(host) {
   const el = document.createElement('div'); el.className = 'ttl'; host.appendChild(el);
   let caps = [], sty = null, cur = -1, sub = null, ws = [], key = '', flashes = [];
-  const fl = document.createElement('div'); fl.className = 'flash'; fl.innerHTML = '<b></b>';
+  const fl = document.createElement('div'); fl.className = 'flash'; fl.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%" style="position:absolute;inset:0;width:100%;height:100%"><defs><radialGradient id="ttlfl" cx="50" cy="46" r="62" gradientUnits="userSpaceOnUse" gradientTransform="translate(50 46) scale(1 0.62) translate(-50 -46)"><stop offset="0" stop-color="#fff"/><stop offset="0.25" stop-color="#fff" stop-opacity=".92"/><stop offset="0.55" stop-color="#e1ecff" stop-opacity=".5"/><stop offset="1" stop-color="#bed2ff" stop-opacity="0"/></radialGradient></defs><rect width="100" height="100" fill="url(#ttlfl)"/></svg>';
   function build(i) {
     el.textContent = ''; el.appendChild(fl); cur = i; sub = null; ws = [];
     if (i < 0 || !sty) return;
