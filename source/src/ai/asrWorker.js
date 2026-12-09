@@ -1,6 +1,6 @@
 // Распознавание речи на самом устройстве: Whisper base (веса лежат в файлах приложения, без интернета).
 // Вход: {pcm: Float32Array 16 кГц моно, lang}. Выход: слова с временем начала и конца.
-import {pipeline, env} from '@huggingface/transformers';
+import {pipeline, env, WhisperTextStreamer} from '@huggingface/transformers';
 
 const base = new URL('../', self.location.href).href; // папка сборки (рядом с assets/)
 // модели лежат рядом со сборкой: отдаём их как «удалённый» хост, чтобы библиотека видела все файлы
@@ -62,10 +62,16 @@ self.onmessage = async (ev) => {
     for (let k = 0; k < W.length; k++) {
       const [a, b] = W[k], sub = pcm.subarray(Math.floor(a * rate), Math.min(pcm.length, Math.ceil(b * rate)));
       const big = b - a > 30.5;
-      const out = await p(sub, {language: lang || 'russian', task: 'transcribe', return_timestamps: 'word', ...(big ? {chunk_length_s: 30, stride_length_s: 5} : {})});
+      // поток: текст окна приходит по мере декодирования (слова без точного времени, время оценено по темпу речи);
+      // точные слова со временем приходят в конце окна и заменяют черновые. Само распознавание то же, качество не меняется
+      let streamer = null, acc = '', lastSent = 0;
+      try { streamer = new WhisperTextStreamer(p.tokenizer, {skip_prompt: true, callback_function: (t) => { acc += t; const now = Date.now(); if (now - lastSent < 400) return; lastSent = now;
+        const ws = acc.trim().split(/\s+/).filter(Boolean), est = Math.min(b, a + ws.length / 2.6); self.postMessage({id, stage: 'run', p: (k + Math.min(0.95, (est - a) / Math.max(0.5, b - a))) / W.length, draft: ws, win: [a, b], at: est}); }}); } catch (e) { streamer = null; }
+      const opts = {language: lang || 'russian', task: 'transcribe', return_timestamps: 'word', ...(big ? {chunk_length_s: 30, stride_length_s: 5} : {})};
+      let out; try { out = await p(sub, streamer && !big ? {...opts, streamer} : opts); } catch (e) { if (!streamer) throw e; out = await p(sub, opts); }
       const words = (out.chunks || []).map((c) => ({w: (c.text || '').trim(), t0: a + c.timestamp[0], t1: a + (c.timestamp[1] == null ? c.timestamp[0] + 0.3 : c.timestamp[1])})).filter((x) => x.w && x.t0 < b + 0.05);
       all.push(...words); text += (text ? ' ' : '') + (out.text || '').trim();
-      self.postMessage({id, stage: 'run', p: (k + 1) / W.length, part: words});
+      self.postMessage({id, stage: 'run', p: (k + 1) / W.length, part: words, win: [a, b], at: b});
     }
     self.postMessage({id, done: true, words: all, text});
   } catch (e) { self.postMessage({id, error: String(e && e.message || e)}); }

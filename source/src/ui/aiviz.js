@@ -103,13 +103,15 @@ export function mountAiViz(cv, opt = {}) {
     const inf2 = (opt.info && opt.info()) || {};
     D.design = L.design && typeof L.design == 'object' ? {...L.design, style: inf2.dstyle && inf2.dstyle != 'auto' ? inf2.dstyle : L.design.style} : null;
     D.caps = Array.isArray(L.caps) ? L.caps.filter((c) => c && num(c.T0) != null) : [];
-    D.ins = Array.isArray(L.inserts) ? L.inserts.filter(Boolean).map((x) => ({type: String(x.type || ''), text: String(x.text || ''), t: num(x.t), d: num(x.d) || 0})) : [];
+    D.ins = Array.isArray(L.inserts) ? L.inserts.filter(Boolean).map((x) => ({type: String(x.type || ''), text: String(x.text || '').replace(/^[^\s·]{1,2} · /, ''), t: num(x.t), d: num(x.d) || 0})) : [];
     D.insTimed = D.ins.length > 0 && D.ins.every((x) => x.t != null);
     D.sfxL = Array.isArray(L.sfx) ? L.sfx.filter((x) => x && num(x.t) != null) : [];
     D.checks = Array.isArray(L.checks) ? L.checks.filter((x) => x && x.name) : [];
     D.decorOn = !!(D.design || D.ins.length || D.caps.length || D.checks.length);
     // текст готового ролика (слова внутри кусков по порядку): его получил Claude для оформления
     D.finalText = () => { if (D._ft) return D._ft; const out = []; D.pieces.forEach((p) => { (D.words[p.v] || []).forEach((w) => { const m = (w.t0 + w.t1) / 2; if (m >= p.s && m < p.e) out.push(w.w); }); }); return (D._ft = out); };
+    D.asr = L.asr && typeof L.asr == 'object' ? L.asr : null;
+    D.burned = !!(L.burned || (L.design && L.design.burned));
     D.stage = L.stage || {};
     D.target = num(L.target);
     return D;
@@ -167,7 +169,7 @@ export function mountAiViz(cv, opt = {}) {
     const lastT = {}; let nShown = 0;
     // слова проявляются по очереди (16 в секунду), в своих местах на волне
     const rec = [];
-    for (const v of D.vs) { lastT[v] = -1; D.words[v].forEach((w, i) => { const b = born('w:' + v + ':' + i, t, 'w', 0.06); if (b <= t) { nShown++; if (w.t1 > lastT[v]) lastT[v] = w.t1; rec.push({v, i, w, b}); } }); }
+    for (const v of D.vs) { lastT[v] = -1; D.words[v].forEach((w, i) => { const b = born('w:' + v + ':' + i, t, 'w', 0.06); if (b <= t) { if (!w.draft) { nShown++; if (w.t1 > lastT[v]) lastT[v] = w.t1; } rec.push({v, i, w, b}); } }); }
     const list = [];
     if (hasEnv) list.push({v: String(D.pauses.length), l: plural(D.pauses.length, 'пауза', 'паузы', 'пауз'), k: 'pauses', b: S.envAt || 0, c: '#FF9F1C'}, {v: fmtS(D.sil), l: 'тишины', k: 'silence', b: (S.envAt || 0) + 0.1});
     if (D.nWords) list.push({v: String(nShown), l: plural(nShown, 'слово', 'слова', 'слов'), k: 'words', c: AC, b: S.wAt || 0});
@@ -187,6 +189,10 @@ export function mountAiViz(cv, opt = {}) {
       const x = R.x + 8, w = R.w - 16, X = (tt) => x + cl(tt / D.dur[v]) * w;
       // бегунок: идёт по уже распознанному (или по всей волне), просто подсвечивает настоящие данные
       const done = wave(v, x, wy, w, wh, t, {lit: lastT[v]});
+      // какой участок сейчас слушает распознавание (live.asr): окно от t0, распознано до t1; бегунок только догоняет настоящее t1
+      const as = D.asr; if (as && (+as.v || 0) == v && num(as.t0) != null && D.stage.id == 'asr') { const k = 'asr' + v, t1 = Math.max(as.t0, num(as.t1) || as.t0); let hd = S.pos.get(k); if (!hd || hd.t0 != as.t0) { hd = {t0: as.t0, x: as.t0}; S.pos.set(k, hd); } hd.x += (t1 - hd.x) * 0.12;
+        const xa = X(as.t0), xb = Math.max(xa + 2, X(hd.x)); g.fillStyle = 'rgba(198,255,61,.13)'; g.fillRect(xa, wy - 6, xb - xa, wh + 12); g.fillStyle = AC; g.fillRect(xa, wy - 6, 2, wh + 12); g.fillStyle = '#FFFFFF'; g.fillRect(xb - 1, wy - 8, 2, wh + 16);
+        font(10, 800); const lb = 'слушаю ' + fmtT(hd.x), lw = g.measureText(lb).width + 12, lx = cl(xb - lw / 2, x, x + w - lw); rr(lx, wy + wh + 10, lw, 15, 7.5); g.fillStyle = '#FFFFFF'; g.fill(); g.fillStyle = BG; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(lb, lx + 6, wy + wh + 18); S.shown.asr = fmtT(t1); }
       if (D.env[v] && S.envAt == null) S.envAt = done - 0.9;
       // паузы: подсвечиваются по одной после того, как волна нарисовалась
       if (done != null) D.pauses.forEach((p, i) => { if ((+p.v || 0) != v) return; const b = done + Math.min(1.4, i * 0.05), q = eo((t - b) / 0.3); if (q <= 0) return; const x0 = X(p.s) - 1, x1 = Math.max(x0 + 3, X(p.e) + 1);
@@ -199,7 +205,7 @@ export function mountAiViz(cv, opt = {}) {
       for (let j = rec.length - 1; j >= 0; j--) { const r = rec[j]; if (r.v != v) continue; const age = t - r.b; if (age > 2.2) break; font(12, 700); const tw = g.measureText(r.w.w).width + 14; let cx = cl(X((r.w.t0 + r.w.t1) / 2), x + tw / 2, x + w - tw / 2);
         let row = -1; for (let q = 0; q < rows && row < 0; q++) if (!occ[q].some(([a, b]) => cx - tw / 2 < b + 3 && cx + tw / 2 > a - 3)) row = q; if (row < 0) continue; occ[row].push([cx - tw / 2, cx + tw / 2]);
         const cy = wy - 10 - row * 19, p = ob(age / 0.35), fade = 1 - cl((age - 1.6) / 0.6);
-        A(fade, () => { g.save(); g.translate(cx, cy + (1 - p) * 10); g.scale(0.6 + 0.4 * p, 0.6 + 0.4 * p); rr(-tw / 2, -9, tw, 18, 9); g.fillStyle = age < 0.5 ? AC : CARD2; g.fill(); g.fillStyle = age < 0.5 ? BG : TXT; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(r.w.w, 0, 0.5); g.restore();
+        A(fade, () => { g.save(); g.translate(cx, cy + (1 - p) * 10); g.scale(0.6 + 0.4 * p, 0.6 + 0.4 * p); rr(-tw / 2, -9, tw, 18, 9); g.fillStyle = r.w.draft ? '#2A2A36' : age < 0.5 ? AC : CARD2; g.fill(); g.fillStyle = r.w.draft ? '#B8B8C8' : age < 0.5 ? BG : TXT; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(r.w.w, 0, 0.5); g.restore();
           g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1; g.beginPath(); g.moveTo(X((r.w.t0 + r.w.t1) / 2), cy + 9); g.lineTo(X((r.w.t0 + r.w.t1) / 2), wy); g.stroke(); });
         visible.push(r.w.w); }
     });
@@ -216,7 +222,7 @@ export function mountAiViz(cv, opt = {}) {
     for (let j = last.length - 1; j >= 0; j--) { const s = last[j].w.w, ww = g.measureText(s + ' ').width; if (cw + ww > maxW && cur.length) { lines.unshift(cur); cur = []; cw = 0; if (lines.length >= 3) break; } cur.unshift(last[j]); cw += ww; }
     if (cur.length && lines.length < 3) lines.unshift(cur);
     const nl = Math.min(lines.length, Math.max(1, Math.floor((tickH - 16) / 22))), use = lines.slice(-nl), lh = 22, y1 = ty + tickH / 2 - (nl - 1) * lh / 2;
-    use.forEach((ln, li) => { let xx = R.x + 14; const yy = y1 + li * lh, old = li < nl - 1; ln.forEach((r) => { const age = t - r.b, s = r.w.w; font(15, 700); g.fillStyle = age < 0.45 ? AC : old ? '#77778A' : TXT; g.textAlign = 'left'; g.textBaseline = 'middle'; A(eo(age / 0.25), () => g.fillText(s, xx, yy + (1 - eo(age / 0.25)) * 6)); xx += g.measureText(s + ' ').width; }); });
+    use.forEach((ln, li) => { let xx = R.x + 14; const yy = y1 + li * lh, old = li < nl - 1; ln.forEach((r) => { const age = t - r.b, s = r.w.w; font(15, 700); g.fillStyle = r.w.draft ? '#8A8A9E' : age < 0.45 ? AC : old ? '#77778A' : TXT; g.textAlign = 'left'; g.textBaseline = 'middle'; A(eo(age / 0.25), () => g.fillText(s, xx, yy + (1 - eo(age / 0.25)) * 6)); xx += g.measureText(s + ' ').width; }); });
   }
 
   // сетка кадров: подбор размера клетки под число кадров, клетки плавно переезжают при перестройке
@@ -428,11 +434,11 @@ export function mountAiViz(cv, opt = {}) {
     S.shown.insTimed = D.ins.filter((x) => x.t != null).length;
     // проверки кодом: галочка или крестик по мере прихода результатов
     let chY = bottom; if (D.checks.length) { const rh = 21, n = Math.min(D.checks.length, Math.max(1, Math.floor((bottom - insY - 18) * (D.caps.length ? (R.h < 480 ? 0.4 : 0.62) : 1) / rh))); chY = bottom - n * rh - 18;
-      const okN = D.checks.filter((c) => c.ok).length; text('ПРОВЕРКИ КОДОМ · ' + okN + ' ИЗ ' + D.checks.length, R.x + 2, chY + 4, 10, okN == D.checks.length ? AC : '#FF7A5A', 'left', 800); S.shown.checks = okN + '/' + D.checks.length;
+      const okN = D.checks.filter((c) => c.ok === true).length, badN = D.checks.filter((c) => c.ok === false).length; text('ПРОВЕРКИ КОДОМ · ' + okN + ' ИЗ ' + D.checks.length, R.x + 2, chY + 4, 10, badN ? '#FF7A5A' : AC, 'left', 800); S.shown.checks = okN + '/' + D.checks.length;
       D.checks.slice(0, n).forEach((c, i) => { const b = born('chk:' + i, t, 'chk', 0.1); if (b > t) return; const yy = chY + 18 + i * rh + 8, q = ob((t - b) / 0.35);
-        A(eo((t - b) / 0.25), () => { g.save(); g.translate(R.x + 9, yy); g.scale(q, q); g.fillStyle = c.ok ? AC : '#FF5A5A'; g.beginPath(); g.arc(0, 0, 8, 0, 7); g.fill(); g.strokeStyle = '#0E0E16'; g.lineWidth = 2; g.lineCap = 'round'; g.beginPath();
-          if (c.ok) { g.moveTo(-3.5, 0); g.lineTo(-1, 2.8); g.lineTo(3.8, -2.6); } else { g.moveTo(-3, -3); g.lineTo(3, 3); g.moveTo(3, -3); g.lineTo(-3, 3); } g.stroke(); g.restore();
-          font(12, 600); g.fillStyle = c.ok ? '#D8D8E2' : '#FFB4A8'; g.textAlign = 'left'; g.textBaseline = 'middle'; const nt = c.note ? ' · ' + c.note : ''; g.fillText(fit(c.name + nt, R.w - 26, 'ck'), R.x + 24, yy + 0.5); }); });
+        A(eo((t - b) / 0.25), () => { g.save(); g.translate(R.x + 9, yy); g.scale(q, q); const un = c.ok !== true && c.ok !== false; g.fillStyle = un ? '#55556A' : c.ok ? AC : '#FF5A5A'; g.beginPath(); g.arc(0, 0, 8, 0, 7); g.fill(); g.strokeStyle = '#0E0E16'; g.lineWidth = 2; g.lineCap = 'round'; g.beginPath();
+          if (un) { g.moveTo(-3.5, 0); g.lineTo(3.5, 0); } else if (c.ok) { g.moveTo(-3.5, 0); g.lineTo(-1, 2.8); g.lineTo(3.8, -2.6); } else { g.moveTo(-3, -3); g.lineTo(3, 3); g.moveTo(3, -3); g.lineTo(-3, 3); } g.stroke(); g.restore();
+          font(12, 600); g.fillStyle = un ? '#8A8A99' : c.ok ? '#D8D8E2' : '#FFB4A8'; g.textAlign = 'left'; g.textBaseline = 'middle'; const nt = c.note ? ' · ' + c.note : ''; g.fillText(fit(c.name + nt, R.w - 26, 'ck'), R.x + 24, yy + 0.5); }); });
       if (D.checks.length > n) text('и ещё ' + (D.checks.length - n), R.x + R.w - 4, bottom - 4, 10.5, MUTED, 'right', 700); }
     // лента фраз титров: фразы влетают со своих мест на дорожке титров
     const capTop = insY + 8, capBot = chY - 10;

@@ -294,7 +294,9 @@ function FxStage({ctx, onActive, proc}) {
   // экран отъезжает (0,45 с), идёт анимация, потом видео возвращается на весь экран
   // длина = пока идёт само действие, без паузы в конце (время сцен в долях её шкалы)
   const END = {load: 1.45, dup: 0.8, undo: 0.62, cmd: 1.05};
-  useEffect(() => { if (proc || !ctx.fx || !END[ctx.fx.name]) return; st.current.t0 = performance.now() + (ctx.fx.name == 'load' ? 0 : 450); st.current.end = END[ctx.fx.name]; setOn(true); clearTimeout(tm.current); tm.current = setTimeout(() => setOn(false), (ctx.fx.name == 'load' ? 0 : 450) + END[ctx.fx.name] * 1.55 * 1000); return () => clearTimeout(tm.current); }, [ctx.fx && ctx.fx.key]);
+  // событие, случившееся до появления этого экрана (например, загрузка видео до переключения ПК/Телефон), не проигрывается заново
+  const fx0 = useRef(ctx.fx && ctx.fx.key);
+  useEffect(() => { if (proc || !ctx.fx || !END[ctx.fx.name] || ctx.fx.key === fx0.current) return; st.current.t0 = performance.now() + (ctx.fx.name == 'load' ? 0 : 450); st.current.end = END[ctx.fx.name]; setOn(true); clearTimeout(tm.current); tm.current = setTimeout(() => setOn(false), (ctx.fx.name == 'load' ? 0 : 450) + END[ctx.fx.name] * 1.55 * 1000); return () => clearTimeout(tm.current); }, [ctx.fx && ctx.fx.key]);
   const active = on || exporting;
   useEffect(() => { onActive && onActive(active); if (active && st.current.kick) st.current.kick(); }, [active]);
   st.current.fx = ctx.fx; st.current.busy = ctx.busy; st.current.mode = exporting ? (ctx.busy.k == 'ai' ? 'ai' : 'export') : on ? 'ev' : null;
@@ -572,10 +574,21 @@ function PlayerBox({ctx, maxH, bare, sel, onHide, swipeRef, onCollapse, noMic, o
           </button></div>) : null}</div> : null}
       {ctx.preview ? <div className="st-prev">Просмотр: {ctx.preview.label}<button onClick={() => ctx.setPreview(null)}>✕ К монтажу</button></div> : null}
     </div> : null}
+    {S.src && (S.vids || []).some((x) => x.bad) ? <BadVideo ctx={ctx}/> : null}
     {S.src ? (sz.side && under ? <div className="st-under side" style={{left: sz.bx}}>{under}</div> : under) : <div className="st-drop" onClick={() => ctx.fileRef.current && ctx.fileRef.current.click()}>
       <svg className="ar" width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M12 6v10M7 12l5 5 5-5"/></svg>{ctx.isPc || ctx.wide ? <><b>{tr('Перетащи видео сюда', 'Drop a video here')}</b><span>{tr('или нажми, чтобы выбрать файл', 'or click to choose a file')}</span></> : <b>{tr('Нажми, чтобы выбрать файл', 'Tap to choose a file')}</b>}
     </div>}
   </div>;
+}
+
+// видео не декодируется в этом браузере (обычно HEVC с айфона в Chrome на ПК): понятное сообщение поверх плеера
+function BadVideo({ctx}) {
+  const b = (ctx.S.vids || []).find((x) => x.bad).bad, hevc = /hevc|hvc|hev|h265/i.test(b.codec || '') || !b.codec;
+  return <div className="st-bad" onPointerDown={(e) => e.stopPropagation()}><div>
+    <b>{hevc ? tr('Это видео в формате HEVC (так снимает айфон)', 'This video is HEVC (iPhone format)') : tr('Это видео не показывается в этом браузере', 'This video can\'t be shown in this browser')}</b>
+    <span>{tr('Этот браузер его не показывает. Открой сайт на другом устройстве или сохрани видео в H.264 (на айфоне: Настройки → Камера → Форматы → Наиболее совместимые).', 'This browser can\'t show it. Open the site on another device or save the video as H.264 (iPhone: Settings → Camera → Formats → Most Compatible).')}</span>
+    <button className="st-ob lime" onClick={() => ctx.clearVideo()}>{tr('Убрать видео', 'Remove video')}</button>
+  </div></div>;
 }
 
 // ===== ИИ-монтаж: одна панель, всё самое нужное =====
@@ -597,14 +610,14 @@ function AiSheet({ctx, onClose, inline, off}) {
   const tGfx = () => { set({gfx: !gfxOn}); if (ai && des) ctx.aiSet({gfxOff: gfxOn}); };
   const tSfx = () => { set({sfx: !sfxOn}); if (ai) ctx.aiSet({sfxOn: !sfxOn}); };
   const pick = (id) => { set({dstyle: id}); if (ai && des && id != 'auto') ctx.aiSet({design: {...des, style: id}}); };
-  const nV = (S.vids || []).length;
+  const nV = (S.vids || []).length, badVid = (S.vids || []).some((x) => x.bad);
   const tabs = !inline && ai ? <div className="st-rtabs sh">{[['set', tr('Настройки', 'Settings')], ['dz', tr('Оформление', 'Design')], ['phr', tr('Фразы', 'Phrases')]].map(([k, l]) => <button key={k} className={tab == k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div> : null;
   return <div className={'st-set st-aiset' + (inline ? ' in' : ' sheet') + (off ? ' off' : '') + (tabs && tab != 'set' ? ' tabbed' : '')} onPointerDown={(e) => e.stopPropagation()}>
     {inline ? null : <i className="st-grab" aria-hidden="true"/>}
     <div className="st-aihead"><b>{tr('ИИ-монтаж', 'AI edit')}</b>{inline ? null : <button className="st-x" onClick={onClose} aria-label={tr('Закрыть', 'Close')}>✕</button>}</div>
     {tabs}
     {tabs && tab == 'dz' ? <DecorPanel ctx={ctx}/> : tabs && tab == 'phr' ? <PhraseList ctx={ctx} bare/> : <>
-    <div className="st-aitxt">{off ? tr('Добавь видео, и ИИ соберёт из него ролик: лучшие фразы без пауз, титры, графика, звуки.', 'Add a video and AI will make a clip: best phrases, captions, graphics, sounds.') : <>{nV > 1 ? tr('Из ' + nV + ' видео: ', 'From ' + nV + ' videos: ') : ''}{tr('лучшие фразы без пауз, титры, графика, звуки. Лицо не закрывается.', 'best phrases, captions, graphics, sounds. Faces stay clear.')}</>}</div>
+    <div className="st-aitxt">{off ? tr('Добавь видео, и ИИ соберёт из него ролик: лучшие фразы без пауз, титры, графика, звуки.', 'Add a video and AI will make a clip: best phrases, captions, graphics, sounds.') : <>{nV > 1 ? tr('Из ' + nV + ' видео: ', 'From ' + nV + ' videos: ') : ''}{tr((nV > 1 ? 'л' : 'Л') + 'учшие фразы без пауз, титры, графика, звуки. Лицо не закрывается.', 'best phrases, captions, graphics, sounds. Faces stay clear.')}</>}</div>
     <span>{tr('Длина ролика', 'Length')}</span>
     <div className="st-view sm">{LENS.map(([v, r, e]) => <button key={v} className={o.target == v ? 'on' : ''} onClick={() => set({target: v})}>{tr(r, e)}</button>)}</div>
     <span>{tr('Что добавить', 'Add')}</span>
@@ -615,7 +628,8 @@ function AiSheet({ctx, onClose, inline, off}) {
     </div>
     <span>{tr('Стиль', 'Style')}</span>
     <div className="st-view sm">{[['auto', tr('Авто', 'Auto')], ...Object.values(DSTYLES).map((x) => [x.id, x.n])].map(([id, n]) => <button key={id} className={(ai && des && dst != 'auto' ? des.style == id : dst == id) ? 'on' : ''} onClick={() => pick(id)}>{n}</button>)}</div>
-    <button className="st-ob lime st-aigo" disabled={!!ctx.busy || off} onClick={() => { onClose && onClose(); ctx.aiMontage({...o, omni: !!(LSget('ai_opt', {}) || {}).omni, style: o.caps === false ? 'off' : 'auto'}); }}>{ai ? tr('Смонтировать заново', 'Edit again') : tr('Смонтировать', 'Make the edit')}</button>
+    {badVid ? <div className="st-aibad">{tr('Это видео не показывается в этом браузере, ИИ-монтаж недоступен', 'This video can\'t be shown in this browser, AI edit unavailable')}</div> : null}
+    <button className="st-ob lime st-aigo" disabled={!!ctx.busy || off || badVid} onClick={() => { onClose && onClose(); ctx.aiMontage({...o, omni: !!(LSget('ai_opt', {}) || {}).omni, style: o.caps === false ? 'off' : 'auto'}); }}>{ai ? tr('Смонтировать заново', 'Edit again') : tr('Смонтировать', 'Make the edit')}</button>
     </>}
   </div>;
 }
@@ -722,39 +736,48 @@ function PhraseList({ctx, bare, head}) {
 // ===== блок «Оформление» после монтажа: стиль, выключатели, вставки. Всё мгновенно, без нового вызова Claude =====
 const ITN = {hook: 'Заголовок', num: 'Число', check: 'Чеклист', pills: 'Список', notx: 'Не X, а Y', cmp: 'Сравнение', section: 'Раздел', pause: 'Пауза', name: 'Имя', bars: 'Разбор', slider: 'Ползунок', wave: 'Волна', search: 'Поиск', quote: 'Цитата', icon: 'Иконка'};
 // титры выкл/вкл: при включении возвращается тот вариант, что был выбран до выключения
-const capsToggle = (ai) => ai.capStyle != 'off' ? {capStyle: 'off', capPrev: ai.capStyle} : {capStyle: ai.capPrev && ai.capPrev != 'off' ? ai.capPrev : (TSTYLES[0] || {}).id};
+const capsToggle = (ai) => ai.capStyle != 'off' ? {capStyle: 'off', capPrev: ai.capStyle} : {capStyle: ai.capPrev && ai.capPrev != 'off' ? ai.capPrev : ai.capStyleOn && ai.capStyleOn != 'off' ? ai.capStyleOn : (TSTYLES[0] || {}).id};
+// последняя удалённая вставка: «Вернуть» держится до следующего действия (и после закрытия шторки)
+let GONE = null;
 function DecorPanel({ctx}) {
   const [omniOpen, setOmniOpen] = useState(false), [omniOn, setOmniOn] = useState(() => !!(LSget('ai_opt', {}) || {}).omni);
   const site = /duetplay\.app$/.test(location.hostname);
-  const {S} = ctx, ai = S.ai || {}, des = ai.design, [gone, setGone] = useState(null);
+  const {S} = ctx, ai = S.ai || {}, des = ai.design, [, rer] = useState(0), setGone = (x) => { GONE = x; rer((n) => n + 1); };
   const D = ctx.capsRef.current && ctx.capsRef.current.caps && ctx.capsRef.current.caps.decor;
   const ins = useMemo(() => (D ? decorLive(D).inserts : []).filter((x) => x.k != null), [D]);
   const checks = useMemo(() => { try { return ctx.aiChecks ? ctx.aiChecks() : []; } catch (e) { return []; } }, [D]);
-  useEffect(() => { if (!gone) return; const t = setTimeout(() => setGone(null), 6000); return () => clearTimeout(t); }, [gone]);
   if (!des) return <div className="st-phempty">{tr('Этот монтаж сделан без оформления', 'This edit has no design layer')}</div>;
-  const capsOn = ai.capStyle != 'off', gfxOn = !ai.gfxOff, sfxOn = ai.sfxOn !== false;
-  const del = (x) => { if (x.k >= 0) ctx.delInsert(x.k); else ctx.aiSet({design: {...des, title: {...(des.title || {}), off: true}}}); setGone({t: ITN[x.type] || x.type}); };
-  const bad = checks.filter((c) => !c.ok);
+  const capsOn = ai.capStyle != 'off', gfxOn = !ai.gfxOff, sfxOn = ai.sfxOn !== false, burned = !!(ai.burned && ai.burned.on) && !capsOn; // вшитые титры найдены и свои выключены
+  // «Вернуть» показывается, пока удалённая вставка всё ещё удалена (после общей отмены пропадает сам)
+  const gone = GONE && (GONE.k < 0 ? des.title && des.title.off : des.inserts && des.inserts[GONE.k] && des.inserts[GONE.k].del) ? GONE : null;
+  const act = (o) => { GONE = null; ctx.aiSet(o); };
+  // подпись вставки по её данным (у ползунка «Качество 480 → 1080p», а не «p · Качество»)
+  const item = (k) => D && D.items.find((it) => it.k === k);
+  const ttx = (x) => { const it = item(x.k), d = (it && it.data) || {}; if (x.type == 'slider' && d.label != null) return d.label + ' ' + (d.from != null ? d.from + (d.unit || '') + ' → ' : '') + (d.to != null ? d.to + (d.unit || '') : ''); return String(x.text || '').replace(/^[^\s·]{1,2} · /, ''); };
+  const del = (x) => { if (x.k >= 0) ctx.delInsert(x.k); else ctx.aiSet({design: {...des, title: {...(des.title || {}), off: true}}}); setGone({t: ITN[x.type] || x.type, k: x.k}); };
+  const bad = checks.filter((c) => c.ok === false), unk = checks.filter((c) => c.ok !== true && c.ok !== false);
   return <div className="st-dz">
     <span className="st-dzl">{tr('Стиль', 'Style')}</span>
-    <div className="st-view sm st-dzst">{Object.values(DSTYLES).map((x) => <button key={x.id} className={des.style == x.id ? 'on' : ''} onClick={() => ctx.aiSet({design: {...des, style: x.id}})}>{x.n}</button>)}</div>
+    <div className="st-view sm st-dzst">{Object.values(DSTYLES).map((x) => <button key={x.id} className={des.style == x.id ? 'on' : ''} onClick={() => act({design: {...des, style: x.id}})}>{x.n}</button>)}</div>
     <div className="st-dzsw">
-      <button className={'st-sw' + (capsOn ? ' on' : '')} onClick={() => ctx.aiSet(capsToggle(ai))}>{capsOn ? '✓ ' : ''}{tr('Титры', 'Captions')}</button>
-      <button className={'st-sw' + (gfxOn ? ' on' : '')} onClick={() => ctx.aiSet({gfxOff: gfxOn})}>{gfxOn ? '✓ ' : ''}{tr('Графика', 'Graphics')}</button>
-      <button className={'st-sw' + (sfxOn ? ' on' : '')} onClick={() => ctx.aiSet({sfxOn: !sfxOn})}>{sfxOn ? '✓ ' : ''}{tr('Звуки', 'Sounds')}</button>
+      <button className={'st-sw' + (capsOn ? ' on' : '')} onClick={() => act(capsToggle(ai))}>{capsOn ? '✓ ' : ''}{tr('Титры', 'Captions')}</button>
+      <button className={'st-sw' + (gfxOn ? ' on' : '')} onClick={() => act({gfxOff: gfxOn})}>{gfxOn ? '✓ ' : ''}{tr('Графика', 'Graphics')}</button>
+      <button className={'st-sw' + (sfxOn ? ' on' : '')} onClick={() => act({sfxOn: !sfxOn})}>{sfxOn ? '✓ ' : ''}{tr('Звуки', 'Sounds')}</button>
     </div>
+    {burned ? <div className="st-dzburn">{tr('В видео уже есть титры, свои выключены', 'The video already has captions, ours are off')}</div> : null}
     <span className="st-dzl">{tr('Стиль титров', 'Caption style')}</span>
     <div className="st-dzcap">{[{id: '', n: tr('Как в оформлении', 'Match design')}, ...TSTYLES].map((x) => { const on = x.id ? ai.capOwn && (capsOn ? ai.capStyle : ai.capPrev) == x.id : !ai.capOwn;
       return <button key={x.id || 'des'} className={'st-sw' + (on ? ' on' : '')} style={x.id ? {fontFamily: FONT_OF[x.id] + ',Inter,sans-serif', fontStyle: x.id == 'cinema' ? 'italic' : 'normal'} : null}
-        onClick={() => ctx.aiSet(x.id ? (capsOn ? {capOwn: true, capStyle: x.id} : {capOwn: true, capPrev: x.id}) : {capOwn: false})}>{x.n}</button>; })}</div>
+        onClick={() => act(x.id ? (capsOn ? {capOwn: true, capStyle: x.id} : {capOwn: true, capPrev: x.id}) : {capOwn: false})}>{x.n}</button>; })}</div>
     <span className="st-dzl">{tr('Вставки', 'Inserts')}{gfxOn ? ' · ' + ins.length : ''}</span>
-    {gone ? <div className="st-dzgone">{gone.t}: {tr('убрано', 'removed')}<button onClick={() => { ctx.undo(); setGone(null); }}>↩ {tr('Вернуть', 'Undo')}</button></div> : null}
+    {gone ? <div className="st-dzgone">{gone.t}: {tr('убрано', 'removed')}<button onClick={() => { setGone(null); ctx.undo(); }}>↩ {tr('Вернуть', 'Undo')}</button></div> : null}
     {!gfxOn ? <div className="st-phempty">{tr('Графика выключена', 'Graphics are off')}</div> : !ins.length ? <div className="st-phempty">{tr('Вставок нет', 'No inserts')}</div> :
       <div className="st-dzins">{ins.map((x) => <div key={x.k + ':' + x.type} className="st-dzi" onClick={() => ctx.seek(Math.min((ctx.R.outDur || 1) - 0.05, x.t + Math.min(0.6, x.d / 2)))} title={tr('Перейти к вставке', 'Go to insert')}>
-        <span className="tm">{ctx.fmt(x.t)}</span><span className="ty">{ITN[x.type] || x.type}</span><span className="tx">{x.text}</span>
+        <span className="tm">{ctx.fmt(x.t)}</span><span className="ty">{ITN[x.type] || x.type}</span><span className="tx">{ttx(x)}</span>
         <button className="x" onClick={(e) => { e.stopPropagation(); del(x); }} title={tr('Убрать вставку', 'Remove insert')} aria-label={tr('Убрать вставку', 'Remove insert')}>✕</button>
       </div>)}</div>}
-    {checks.length ? <div className={'st-dzck' + (bad.length ? ' bad' : '')}>{bad.length ? '✕ ' + bad.map((c) => c.name).join('; ') : '✓ ' + tr('Проверки кодом: все ' + checks.length + ' пройдены', 'Code checks: all ' + checks.length + ' passed')}</div> : null}
+    {checks.length ? <div className={'st-dzck' + (bad.length ? ' bad' : '')}>{bad.length ? '✕ ' + bad.map((c) => c.name).join('; ') : '✓ ' + tr('Проверки кодом: пройдено ' + (checks.length - unk.length) + ' из ' + checks.length, 'Code checks: ' + (checks.length - unk.length) + ' of ' + checks.length + ' passed')}</div> : null}
+    {unk.length ? <div className="st-dzck un">{'– ' + tr('Не проверено: ', 'Not checked: ') + unk.map((c) => c.name + (c.note ? ' (' + c.note + ')' : '')).join('; ')}</div> : null}
     <button className={'st-dzomh' + (omniOpen ? ' on' : '')} onClick={() => setOmniOpen(!omniOpen)}>{tr('Стилизация сцен (Gemini Omni)', 'Scene styling (Gemini Omni)')}<i>{omniOpen ? '▴' : '▾'}</i></button>
     {omniOpen ? <div className="st-dzom">
       <div className="st-phempty" style={{padding: '2px 2px 4px', textAlign: 'left'}}>{(ai.omni || []).length ? tr('Стилизовано сцен: ', 'Styled scenes: ') + ai.omni.length + '. ' : ''}{tr('Gemini перерисует до 3 сцен в стиле по смыслу ролика, при монтаже.', 'Gemini restyles up to 3 scenes during the edit.')}</div>
@@ -792,7 +815,7 @@ export default function Studio({ctx}) {
   // пока готовится быстрая копия, пишем это над лентой; по готовности на секунду «готово»
   const [fastDone, setFastDone] = useState(false);
   useEffect(() => { if (ctx.fastP === 100) { setFastDone(true); const t = setTimeout(() => setFastDone(false), 1500); return () => clearTimeout(t); } setFastDone(false); }, [ctx.fastP]);
-  const fastMsg = ctx.fastP != null && ctx.fastP >= 0 && ctx.fastP < 100 ? tr('Сжатие видео для быстрой перемотки… ', 'Compressing video for fast scrubbing… ') + ctx.fastP + '%'
+  const fastMsg = (ctx.S.vids || []).some((x) => x.bad) ? null : ctx.fastP != null && ctx.fastP >= 0 && ctx.fastP < 100 ? tr('Сжатие видео для быстрой перемотки… ', 'Compressing video for fast scrubbing… ') + ctx.fastP + '%'
     : fastDone ? tr('Видео готово к быстрой перемотке', 'Video ready for fast scrubbing') : null;
   const X10 = (el, key) => flag('x10') && el ? Array.from({length: 9}, (_, i) => <div key={key + i} aria-hidden style={{position: 'absolute', inset: 0, pointerEvents: 'none', opacity: 0.5, transform: `translate(${(i + 1) * 4}px, ${-(i + 1) * 6}px)`}}>{el}</div>) : null;
   const [, setFlT] = useState(0); useEffect(() => onFlags(() => setFlT((x) => x + 1)), []);
@@ -902,7 +925,10 @@ export default function Studio({ctx}) {
     ROT = pc && vw.h > vw.w * 1.15; const VW = ROT ? vw.h : vw.w, VH = ROT ? vw.w : vw.h; const pad2 = ROT ? 0 : pad;
     const AW = pc ? Math.min(VW - pad2 * 2, (VH - pad2 * 2) * 16 / 9) : vw.w, AH = pc ? AW * 9 / 16 : vw.h;
     const ER = ctx.exportRes;
-    const share = async () => { try { const f = new File([ER.blob], ER.name, {type: 'video/mp4'}); if (navigator.canShare && navigator.canShare({files: [f]})) { await navigator.share({files: [f], title: ER.name}); return; } } catch (e) { if (e && e.name == 'AbortError') return; } const x = document.createElement('a'); x.href = ER.url; x.download = ER.name; document.body.appendChild(x); x.click(); x.remove(); };
+    // на ПК файл всегда скачивается ссылкой; «Поделиться» только на телефоне, и там рядом есть «Скачать»
+    const mobileOS = (navigator.userAgentData && navigator.userAgentData.mobile) || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 700);
+    const download = () => { const x = document.createElement('a'); x.href = ER.url; x.download = ER.name; document.body.appendChild(x); x.click(); x.remove(); };
+    const share = async () => { try { const f = new File([ER.blob], ER.name, {type: 'video/mp4'}); if (navigator.canShare && navigator.canShare({files: [f]})) { await navigator.share({files: [f], title: ER.name}); return; } } catch (e) { if (e && e.name == 'AbortError') return; } download(); };
     const delOne = () => { const a = S.scenes || []; const k = pSel != null && a[pSel] ? pSel : (ctx.pieceAt(ctx.T) || {}).k; if (k == null) return; setPSel(null); ctx.delPiece(k); };
     // свернуть интерфейс: потянуть подпись ленты вниз; вернуть: полоска снизу
     const pull = (e, open) => { const y0 = PY(e); let done = false; const mv = (ev) => { const dy = PY(ev) - y0; if (!done && (open ? dy < -18 : dy > 30)) { done = true; setHid(!open); } }; const up = (ev) => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); if (open && !done) setHid(false); }; window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); };
@@ -921,7 +947,7 @@ export default function Studio({ctx}) {
     const expBox = ER ? <div className="st-exp" onClick={() => ctx.setExportRes(null)}><div onClick={(e) => e.stopPropagation()}>
         <b>{tr('Готово', 'Done')}: {ER.name} · {(ER.blob.size / 1e6).toFixed(1)} МБ</b>
         <video src={ER.url + '#t=0.05'} poster={ER.poster || undefined} preload="metadata" controls playsInline/>
-        <div className="row"><button className="lime" onClick={share}>{tr('Сохранить', 'Save')}</button><button onClick={() => ctx.setExportRes(null)}>{tr('Закрыть', 'Close')}</button></div>
+        <div className="row">{mobileOS && navigator.canShare ? <><button className="lime" onClick={share}>{tr('Поделиться', 'Share')}</button><button onClick={download}>{tr('Скачать', 'Download')}</button></> : <button className="lime" onClick={download}>{tr('Скачать', 'Download')}</button>}<button onClick={() => ctx.setExportRes(null)}>{tr('Закрыть', 'Close')}</button></div>
       </div></div> : null;
     const pieceSel = pSel != null && (S.scenes || [])[pSel];
 
@@ -971,7 +997,7 @@ export default function Studio({ctx}) {
         if (gpts.current.size == 2 && zoomRef.current) { const v = [...gpts.current.values()]; gpinch.current = {d: Math.max(20, Math.abs(v[0] - v[1])), z: zoomRef.current.z(), ax: zoomRef.current.ax((v[0] + v[1]) / 2)}; window.__pinch = true; window.addEventListener('pointermove', gmv, {capture: true, passive: false}); e.stopPropagation(); } }}
       onClickCapture={(e) => { if (swallow.current) { swallow.current = false; e.stopPropagation(); e.preventDefault(); } }}
       onPointerDown={(e) => { if (e.target === e.currentTarget && S.src && swipeRef.current) swipeRef.current(e); }}>
-      <div className={'st-area' + (pc ? ' soft' : '') + (fxAct || vizOn ? ' fxon' : '') + (hid ? ' hid' : '') + (ROT ? ' rot' : '')} style={{width: AW, height: AH, flex: 'none'}}>
+      <div className={'st-area' + (pc ? ' soft' : '') + (fxAct || vizOn ? ' fxon' : '') + (hid ? ' hid' : '') + (S.src && flag('strip') && !pc ? ' wstrip' : '') + (ROT ? ' rot' : '')} style={{width: AW, height: AH, flex: 'none'}}>
         <div className="st-zoom"><PlayerBox ctx={ctx} bare sel={pFocus ? pSel : null} onHide={(h) => S.src && setHid(h)} swipeRef={swipeRef} onCollapse={pFocus ? () => collapseRef.current && collapseRef.current() : null}/></div>
         {S.src && flag('strip') ? <MinStrip ctx={ctx} sel={pSel} setSel={setPSel} leaving={leaving} onPull={(e) => pull(e, false)} onFocus={setPFocus} collapseRef={collapseRef} zoomRef={zoomRef}/> : null}
         {S.src && flag('strip') ? X10(<MinStrip ctx={ctx} sel={pSel} setSel={() => {}} leaving={leaving}/>, 'sx') : null}

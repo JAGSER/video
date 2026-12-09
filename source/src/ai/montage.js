@@ -125,9 +125,9 @@ score = 0.30*hook + 0.25*standalone + 0.20*emotion + 0.15*value + 0.10*payoff. �
 - история: ХУК (самый сильный момент истории) → ЗАВЯЗКА → ПОВОРОТ → РАЗВЯЗКА
 - список: ХУК (обещание «N вещей») → ПУНКТ 1..N → ВЫВОД
 - мнение: ТЕЗИС → АРГУМЕНТ → ПРИМЕР → ТЕЗИС ещё раз короче
-Правила: первые 3 с это хук: сильнейшая мысль или вопрос, на который ролик ответит до конца. Контекст не больше одной фразы. Призыв (подписка, «пишите в комментариях») только в конце. Конец отвечает на вопрос хука или перекликается с первой фразой. Порядок кусков можно менять, но каждый клип начинается фразой, которая понятна сама по себе (не «и вот», не «поэтому»).
+Правила: первые 3 с это хук: сильнейшая мысль или вопрос, на который ролик ответит до конца. Контекст не больше одной фразы. Призыв (подписка, «пишите в комментариях») только в конце. Конец отвечает на вопрос хука или перекликается с первой фразой. Порядок по умолчанию хронологический (как говорили). Переставить можно только хук: вынести вперёд сильную фразу из середины, если после перестановки смысл не ломается (ответ не идёт раньше вопроса, «как любишь?» не раньше того, о чём спрашивают). Хук не может быть обрывком из одного-двух слов или вопросом-реакцией («Что?», «Да?»). Каждый клип начинается фразой, которая понятна сама по себе (не «и вот», не «поэтому», не «плюс...» без того, к чему это прибавлено).
 
-ШАГ 3. КЛИПЫ. Из лучших кандидатов собери ролик под цель. Клип это сплошной диапазон слов from..to одного исходника; клип начинается с начала мысли и кончается концом мысли (последнее слово клипа обычно с точкой, вопросом или восклицанием). Клип не короче 3 с. Клипы не пересекаются. Сумма ≈длин выбранных строк ≈ длина ролика.
+ШАГ 3. КЛИПЫ. Из лучших кандидатов собери ролик под цель. Клип это сплошной диапазон слов from..to одного исходника; клип начинается с начала предложения и кончается концом предложения (последнее слово клипа с точкой, вопросом или восклицанием); обрезанные куски «Плюс...», «и...», «потому что...» без главной части запрещены: код расширит такой клип до границ предложения или выкинет. Клип не короче 3 с. Клипы не пересекаются. Сумма ≈длин выбранных строк ≈ длина ролика.
 
 ШАГ 4. ЧИСТКА ВНУТРИ КЛИПОВ (обязательно) → drop: диапазоны номеров слов, которые выкидываются внутри клипа.
 - Сначала ищи в речи указания монтажёру: «ещё раз», «другой дубль», «заново», «вырежи», «это не надо», «стоп», «так, ещё раз». Всё, что они отменяют, выкинь вместе с самой командой.
@@ -154,14 +154,38 @@ score = 0.30*hook + 0.25*standalone + 0.20*emotion + 0.15*value + 0.10*payoff. �
  "clips":[{"from":N,"to":N,"beat":"ХУК|ПРОБЛЕМА|...","quote":"первые 4-6 слов","why":"3-6 слов","drop":[[N,N]],"zoom":[{"from":N,"lvl":"n|e|c"}]}],
  "hold":[N],
  "fix":{"N":"слово"},
- "title":"название ролика 2-4 слова"}
-Клипы перечисли в том порядке, в каком они пойдут в ролике.`;
+ "title":"название ролика 2-4 слова",
+ "burned":{"text":true|false,"where":"низ|верх|середина|по всему кадру|нет"}}
+Клипы перечисли в том порядке, в каком они пойдут в ролике.
+burned: по кадрам: есть ли в исходнике уже вшитые титры, подписи или графика поверх видео (смонтирован раньше) и где они стоят. Логотип канала или надпись на предмете в кадре не считаются.`;
 }
 
 // ===== проверка плана =====
 const quoteToks = (q) => String(q || '').split(/\s+/).map(norm).filter(Boolean);
 function matchAt(Wn, i, qt) { if (!qt.length) return 1; let ok = 0; const k = Math.min(qt.length, 6); for (let j = 0; j < k; j++) if (Wn[i + j] && Wn[i + j] == qt[j]) ok++; return ok / k; }
 
+// связки, с которых не может начинаться самостоятельный клип
+// (союзы «и», «но», «а» в начале рассказа допустимы: «И вот тут главное», «Но для черновика...»)
+const CONNECT = new Set(['плюс', 'потому', 'поэтому', 'также', 'тоже', 'причём', 'причем', 'зато', 'чтобы', 'который', 'которая', 'которое', 'которые', 'либо']);
+// конец предложения: знак препинания или пауза от 0,45 с (Whisper часто не ставит точек в сплошной речи)
+// если распознаватель почти не ставил точек (меньше одной на 25 слов), границей считается пауза от 0,3 с
+const PUN = new WeakMap(); const punOf = (W) => { if (!PUN.has(W)) PUN.set(W, W.filter((w) => /[.!?…]["»)]*$/.test(String(w.w))).length / Math.max(1, W.length)); return PUN.get(W); };
+const sentEnd = (W, i) => i >= W.length - 1 || /[.!?…]["»)]*$/.test(String(W[i].w)) || W[i + 1].t0 - W[i].t1 >= (punOf(W) < 0.04 ? 0.28 : 0.45);
+const sentStart = (W, i) => i <= 0 || sentEnd(W, i - 1);
+// клип по границам предложений: [i0, i1] или null (выкинуть)
+function sentenceBounds(W, i0, i1, ci, log) {
+  const q = (i) => norm(W[i].w), o0 = i0, o1 = i1;
+  // вопрос-реакция из 1-2 слов в начале («Что?», «Да?») не начинает клип
+  for (let k = 0; k < 2 && i0 + k < i1; k++) if (/\?["»)]*$/.test(String(W[i0 + k].w)) && sentStart(W, i0) && i1 - (i0 + k) >= 3) { i0 = i0 + k + 1; break; }
+  // начало: назад до начала предложения (до 15 слов), а висячая связка тянет и прошлое предложение (до 20 слов)
+  if (!sentStart(W, i0)) { let j = i0; while (j > 0 && i0 - j < 15 && !sentStart(W, j)) j--; if (sentStart(W, j)) i0 = j; else { let f = i0; while (f < i1 && !sentStart(W, f)) f++; if (i1 - f < 2) { log.push(`клип ${ci}: нет начала предложения, отброшен`); return null; } i0 = f; } }
+  if (CONNECT.has(q(i0)) && i0 > 0) { let j = i0 - 1; while (j > 0 && i0 - j < 20 && !sentStart(W, j)) j--; if (sentStart(W, j) && i0 - j <= 20) i0 = j; }
+  // конец: вперёд до конца предложения (до 15 слов), иначе назад до последнего конца
+  // конец: вперёд до конца предложения (до 25 слов), иначе назад до последнего конца; если назад теряется больше 40% клипа, конец остаётся (распознаватель не дал границ)
+  if (!sentEnd(W, i1)) { let j = i1; while (j < W.length - 1 && j - i1 < 25 && !sentEnd(W, j)) j++; if (sentEnd(W, j)) i1 = j; else { let b = i1; while (b > i0 && !sentEnd(W, b)) b--; if (b - i0 >= 2 && (b - i0 + 1) >= 0.6 * (i1 - i0 + 1)) i1 = b; else log.push(`клип ${ci}: конец без границы предложения оставлен`); } }
+  if (i0 != o0 || i1 != o1) log.push(`клип ${ci}: границы по предложениям ${o0}-${o1} → ${i0}-${i1}`);
+  return [i0, i1];
+}
 export function validatePlan(plan, ctx) {
   const {G, words, log} = ctx, n = G.length;
   const at = (x) => { const k = Math.round(+x); return isFinite(k) && k >= 0 && k < n ? G[k] : null; };
@@ -188,12 +212,14 @@ export function validatePlan(plan, ctx) {
         else log.push(`клип ${ci}: цитата «${c.quote}» не совпала (совпало ${Math.round(m0 * 100)}%), номера оставлены`);
       }
     }
+    // границы предложений: клип от начала до конца предложения; висячее начало («Плюс», «и», «потому что») тянет за собой прошлое предложение
+    const qd = i0 - a.i; { const r = sentenceBounds(W, i0, i1, ci, log); if (!r) return; [i0, i1] = r; }
     // пересечения с уже взятыми клипами
     const u = used[v] || (used[v] = new Set());
     const free = []; for (let i = i0; i <= i1; i++) if (!u.has(i)) free.push(i);
     if (free.length < i1 - i0 + 1) { let r = [], best = []; free.forEach((i) => { if (r.length && i != r[r.length - 1] + 1) r = []; r.push(i); if (r.length > best.length) best = r.slice(); }); if (best.length < 3) { log.push(`клип ${ci}: целиком пересекается с другим, отброшен`); return; } log.push(`клип ${ci}: пересечение обрезано`); i0 = best[0]; i1 = best[best.length - 1]; }
     // вырезки внутри клипа
-    const drop = new Set(); const d0 = i0 - a.i; // если диапазон сдвинут, вырезки сдвигаем так же
+    const drop = new Set(); const d0 = qd; // если диапазон сдвинут, вырезки сдвигаем так же
     (Array.isArray(c.drop) ? c.drop : []).forEach((r) => { const rr = Array.isArray(r) ? r : [r, r], x = at(rr[0]), y = at(rr[1] ?? rr[0]); if (!x || !y || x.v != v) return; for (let i = Math.min(x.i, y.i) + d0; i <= Math.max(x.i, y.i) + d0; i++) if (i >= i0 && i <= i1) drop.add(i); });
     // страховка: повтор двух и больше слов подряд, который модель оставила, вырезаем первый раз
     let auto = 0;
@@ -222,9 +248,18 @@ export function validatePlan(plan, ctx) {
     const zoom = (Array.isArray(c.zoom) ? c.zoom : []).map((z) => { const x = at(z.from); return x && x.v == v ? {i: clamp(x.i + d0, i0, i1), lvl: /^[nec]$/.test(z.lvl) ? z.lvl : 'n'} : null; }).filter(Boolean).sort((p, q) => p.i - q.i);
     clips.push({v, i0, i1, drop, beat: String(c.beat || ''), quote: String(c.quote || ''), why: String(c.why || ''), score: Math.round(score), zoom, src: ci});
   });
+  // порядок: хронологический; первым может стоять только настоящий хук (не обрывок, не связка, не вопрос-реакция)
+  if (clips.length > 1) { const first = clips[0], chrono = clips.slice().sort((x, y) => x.v - y.v || x.i0 - y.i0);
+    const W = words[first.v], n0 = first.i1 - first.i0 + 1 - first.drop.size, w0 = norm(W[first.i0].w);
+    const okHook = n0 >= 4 && !CONNECT.has(w0) && first === chrono[0] ? true : n0 >= 4 && !CONNECT.has(w0);
+    const order = okHook ? [first, ...chrono.filter((c) => c !== first)] : chrono;
+    if (order.some((c, k) => c !== clips[k])) { log.push('порядок клипов: ' + (okHook ? 'хук первым, остальные по времени' : 'по времени (первый клип не годится в хук)')); clips.splice(0, clips.length, ...order); } }
   const hold = new Set((Array.isArray(plan.hold) ? plan.hold : []).map((x) => { const p = at(x && x.w != null ? x.w : x); return p ? p.v + ':' + p.i : null; }).filter(Boolean));
   const fix = {}; for (const [k, val] of Object.entries(plan.fix || {})) { const p = at(String(k).replace(/^v?\d*:/, '')); if (p) fix[p.v + ':' + p.i] = String(val); }
-  return {cands, clips, hold, fix, structure: String(plan.structure || ''), title: String(plan.title || '')};
+  const bt = plan.burned && typeof plan.burned == 'object' ? plan.burned : null, bw = bt ? String(bt.where || '').toLowerCase() : '';
+  const burned = bt && (bt.text === true || bt.text === 'true' || bt.text === 'да') ? {on: true, where: /всему|везде/.test(bw) ? ['top', 'middle', 'bottom'] : [/низ/.test(bw) && 'bottom', /верх/.test(bw) && 'top', /серед|центр/.test(bw) && 'middle'].filter(Boolean)} : {on: false, where: []};
+  if (burned.on && !burned.where.length) burned.where = ['bottom'];
+  return {cands, clips, hold, fix, burned, structure: String(plan.structure || ''), title: String(plan.title || '')};
 }
 
 // куски всех клипов
@@ -288,8 +323,9 @@ key (акцент) ставь на одно слово (максимум два 
   },
   // оформление 2b: правки слов, стиль, хук-заголовок, вставки по смыслу, настроение звуков
   fix: {
-    prompt: () => `ПРАВКИ СЛОВ (обязательно просмотри всю речь). Речь распознана автоматически (Whisper) и в ней есть ошибки: неверные окончания и род («я бы кидала» вместо «я выкидывал»), слитые или разорванные слова («наконец -то», «2 ,5»), искажённые названия. Исправь написание по номерам: одно слово на одно, время не меняется. Можно слить два соседних слова: правильное написание в первое, второму "". Числа и пунктуацию приведи к виду для экрана: «2,5», «480p», «10 000», «наконец-то». Исправляй только то, что ясно из контекста, кадров (надписи) или общего знания (известные сервисы и термины). Сомнительное имя собственное оставь как есть, не выдумывай.`,
-    schema: () => '"fix":{"N":"слово"}',
+    prompt: () => `ПРАВКИ СЛОВ (обязательно, по всем словам подряд). Речь распознана автоматически (Whisper), в ней есть ошибки: неверные окончания и род («я бы кидала» вместо «я выкидывал»), искажённые и выдуманные слова («закомпляет», «в Мансте», «Заказатель»), слитые или разорванные слова («наконец -то», «2 ,5»), искажённые названия. Пройди каждое слово итогового текста по порядку и проверь, что фраза по-русски осмысленна. Каждое искажённое или бессмысленное слово исправь по контексту и смыслу фразы (что человек сказал на самом деле): одно слово на одно, время не меняется; можно слить два соседних слова (правильное написание в первое, второму ""), лишний обрывок убери "". Бессмысленное слово как есть оставлять нельзя. Числа и пунктуацию приведи к виду для экрана: «2,5», «480p», «10 000», «наконец-то». Имена собственные и названия сервисов исправляй, если они ясны из контекста, кадров или общего знания.
+doubt: номера слов, которые и после правки остаются сомнительными (смысл восстановить нельзя). Обычно пусто. Код уберёт такие слова из титров.`,
+    schema: () => '"fix":{"N":"слово"},\n "doubt":[N]',
   },
   look: {
     prompt: () => `СТИЛЬ ОФОРМЛЕНИЯ (один на ролик, общий для титров, заголовков и вставок). Выбери по материалу и тону: ${Object.values(DSTYLES).map((x) => x.id + ': ' + x.d).join('; ')}.
@@ -417,6 +453,31 @@ function designFrom(dz, final, log) {
   return {style, title: t, inserts: ins, mood: ['мягко', 'энергично', 'без звуков'].includes(dz.mood) ? dz.mood : 'мягко', progress: !!dz.progress};
 }
 
+// ===== наложения и вырезки =====
+function fixOverlaps(scenes, envs) {
+  let n = 0; const byV = {};
+  scenes.forEach((p, k) => (byV[p.v] = byV[p.v] || []).push(k));
+  for (const ks of Object.values(byV)) { const ord = ks.slice().sort((a, b) => scenes[a].s - scenes[b].s);
+    for (let j = 1; j < ord.length; j++) { const A = scenes[ord[j - 1]], B = scenes[ord[j]]; if (B.s >= A.e - 0.001) continue;
+      if (B.e <= A.e) { B.s = B.e = A.e; n++; continue; } // целиком внутри: кусок пустеет
+      const t = Math.round(quietest(envs[A.v], Math.max(A.s + 0.05, B.s), Math.min(A.e, B.e - 0.05)) * 1000) / 1000; A.e = Math.max(A.s + 0.05, t); B.s = A.e; n++; } }
+  for (let k = scenes.length - 1; k >= 0; k--) if (scenes[k].e - scenes[k].s < 0.04) scenes.splice(k, 1);
+  return n;
+}
+// пересечение кусков одного исходника (проверка): [{v, a, b}]
+export function overlapsOf(scenes) { const out = []; for (let i = 0; i < scenes.length; i++) for (let j = i + 1; j < scenes.length; j++) { const A = scenes[i], B = scenes[j]; if (A.v != B.v) continue; const a = Math.max(A.s, B.s), b = Math.min(A.e, B.e); if (b - a > 0.005) out.push({v: A.v, a, b}); } return out; }
+function removedAll(scenes, words, durs, inClip, P) {
+  const out = (inClip || []).filter((x) => x.e - x.s > 0.02).map((x) => ({...x}));
+  const covered = (v, a, b) => out.some((x) => x.v == v && x.s < b - 0.01 && x.e > a + 0.01);
+  for (const v of Object.keys(words).map(Number)) { const W = words[v] || [], segs = scenes.filter((p) => p.v == v).map((p) => [p.s, p.e]).sort((a, b) => a[0] - b[0]);
+    const gaps = []; let t = 0; for (const [a, b] of segs) { if (a - t > 0.05) gaps.push([t, a]); t = Math.max(t, b); } if ((durs[v] || 0) - t > 0.05) gaps.push([t, durs[v]]);
+    for (const [a, b] of gaps) { if (covered(v, a, b)) continue; const ws = W.filter((w) => w.t0 >= a - 0.02 && w.t1 <= b + 0.02);
+      if (!ws.length) { if (b - a >= 0.15) out.push({v, s: a, e: b, kind: 'pause', words: []}); continue; }
+      const kind = ws.every((w) => w.fil) ? 'filler' : ws.some((w) => w.rep) ? 'dup' : ws.some((w) => w.cut) && ws.length <= 3 ? 'false-start' : ws.length >= 4 ? 'weak-clip' : 'drop';
+      out.push({v, s: a, e: b, kind, words: ws.map((w) => w.w).slice(0, 40)}); } }
+  return out.sort((x, y) => x.v - y.v || x.s - y.s);
+}
+
 // ===== критик (третий вызов, необязательный) =====
 // лист: по кадру на вставку (середина входа + 0,6 с), видео со сдвигом сплита и тем же слоем оформления, что в плеере
 async function criticSheet(vids, scenes, segs, D, O) {
@@ -474,7 +535,10 @@ export async function runMontage({vids, target, styleId, sfxOn, omni, onStage, c
       r = await transcribe(vid.url, (x) => {
         const base = 0.02 + 0.45 * v / vids.length, k = 0.45 / vids.length;
         if (x.stage == 'env') { L.obj.env = {...(L.obj.env || {}), [v]: x.env}; L.push('pauses', ...x.segs.slice(1).map((g, i) => ({v, s: x.segs[i][1], e: g[0]})).filter((p) => p.e - p.s >= 0.25)); return; }
-        if (x.part) { live0.push(...x.part); L.obj.words = {...(L.obj.words || {}), [v]: live0}; L.ping(); }
+        // слова потоком: черновые слова окна (время оценено) показываются сразу и заменяются точными в конце окна; live.asr: какой участок слушается
+        if (x.win) L.obj.asr = {v, t0: x.win[0], t1: x.at != null ? x.at : x.win[0], of: x.dur || 0};
+        if (x.draft) { const [a, b] = x.win, n = x.draft.length, dr = x.draft.map((w, i) => ({w, t0: Math.min(b, a + i / 2.6), t1: Math.min(b, a + (i + 1) / 2.6), draft: true})); L.obj.words = {...(L.obj.words || {}), [v]: [...live0, ...dr]}; L.ping(); }
+        if (x.part) { live0.push(...x.part); L.obj.words = {...(L.obj.words || {}), [v]: live0.slice()}; L.ping(); }
         stage('asr', 'Слушаю речь' + sub, x.stage == 'audio' ? 'Достаю звук' : x.stage == 'load' ? 'Загружаю распознавание речи' : 'Распознаю слова', base + k * (x.stage == 'audio' ? 0.1 * x.p : x.stage == 'load' ? 0.1 + 0.1 * x.p : 0.2 + 0.8 * (x.p || 0)));
       }, {keepPcm});
       if (cache) { const {pcm: _p, rate: _r, ...rest} = r; cache[key] = rest; }
@@ -514,12 +578,12 @@ export async function runMontage({vids, target, styleId, sfxOn, omni, onStage, c
   const onPlanText = (t) => { const pa = partialArrays(t, ['candidates', 'clips']); if (pa.candidates) L.obj.candidates = pa.candidates; if (pa.clips) L.obj.clips = pa.clips; L.ping(); onStage({p: Math.min(0.78, 0.6 + t.length / 60000)}); };
   const plan1 = await askJSON(prompt, sheets.map((s) => s.blob), onPlanText);
   T.plan = now() - t0;
-  let P = validatePlan(plan1, ctx); ctx.hold = P.hold;
+  let P = validatePlan(plan1, ctx); ctx.hold = P.hold; L.set('burned', P.burned);
   // длины кандидатов посчитаны кодом (для корректирующего запроса)
   P.cands.forEach((k) => { k.len = buildClip(words[k.v], envs[k.v], {v: k.v, i0: k.i0, i1: k.i1, gid: 'x'}, durs[k.v]).len; });
   L.set('candidates', P.cands.map((k) => ({v: k.v, i0: k.i0, i1: k.i1, score: k.score, gist: k.gist, len: r2(k.len)})));
   if (!P.clips.length) throw new Error('Claude не выбрал ни одной фразы');
-  let A = assemble(P.clips, ctx), fixInfo = null;
+  let A = assemble(P.clips, ctx), fixInfo = null, lenNote = '';
   const lenPlan = A.len;
   // 4. длина: один корректирующий запрос, потом код сам
   if (!lenOk(A.len, target, total)) {
@@ -539,7 +603,19 @@ export async function runMontage({vids, target, styleId, sfxOn, omni, onStage, c
       if (wi < 0) break; const c = P.clips[wi]; ctx.log.push(`код убрал слабый клип «${c.quote}» (балл ${c.score}, ${c.len.toFixed(1)} с)`); cut++;
       A.removed.push({v: c.v, s: words[c.v][c.i0].t0, e: words[c.v][c.i1].t1, kind: 'weak-clip', words: [c.quote]});
       P.clips.splice(wi, 1); A = {...assemble(P.clips, ctx), removed: A.removed}; }
-    if (fixInfo) fixInfo.final = r2(A.len), fixInfo.codeCut = cut;
+    // коротко: код добавляет лучшие невзятые кандидаты (по границам предложений, на своё место по времени), пока не войдёт в допуск
+    const min = target ? target * 0.9 : 0; let added = 0;
+    while (target && A.len < min) {
+      const free = P.cands.filter((k) => !P.clips.some((c) => c.v == k.v && c.i0 <= k.i1 && c.i1 >= k.i0)).sort((x, y) => y.score - x.score);
+      let ok = false;
+      for (const k of free) { const r = sentenceBounds(words[k.v], k.i0, k.i1, 'доб', []); if (!r || P.clips.some((c) => c.v == k.v && c.i0 <= r[1] && c.i1 >= r[0])) continue;
+        const nc = {v: k.v, i0: r[0], i1: r[1], drop: new Set(), beat: 'ДОБАВЛЕНО', quote: words[k.v].slice(r[0], r[0] + 5).map((w) => w.w).join(' '), why: 'добрано до цели длины: ' + k.gist, score: k.score, zoom: [], src: -1};
+        const hook = P.clips[0], rest = [...P.clips.slice(1), nc].sort((x, y) => x.v - y.v || x.i0 - y.i0); const tryC = [hook, ...rest]; const A2 = assemble(tryC, ctx);
+        if (A2.len > (target * 1.1)) continue; P.clips = tryC; A = {...A2, removed: A.removed}; added++; ok = true; ctx.log.push(`код добавил кандидата «${nc.quote}» (балл ${k.score})`); break; }
+      if (!ok) break;
+    }
+    if (target && A.len < min) { L.set('lenNote', 'материала меньше цели'); lenNote = `материала меньше цели: вышло ${A.len.toFixed(1)} с из ${target} с, сильных фраз больше нет`; ctx.log.push(lenNote); }
+    if (fixInfo) fixInfo.final = r2(A.len), fixInfo.codeCut = cut, fixInfo.codeAdd = added;
   }
   let scenes = A.scenes;
   L.set('pieces', scenes.map((p) => ({v: p.v, s: p.s, e: p.e, zl: p.zl}))); L.set('removed', A.removed); L.set('len', A.len);
@@ -559,6 +635,11 @@ export async function runMontage({vids, target, styleId, sfxOn, omni, onStage, c
     } catch (e) { console.warn('check', e); check = {error: String(e && e.message || e)}; }
     T.check = now() - t0;
   }
+  // куски одного исходника не пересекаются (запас на вдох/затухание соседних клипов давал повтор 0,1-0,2 с): граница в самой тихой точке
+  const ov = fixOverlaps(scenes, envs); if (ov) ctx.log.push('наложения кусков устранены: ' + ov);
+  // вырезано: всё, что не вошло в ролик, по видам (паузы, дубли, паразиты, фальстарты, вырезки, невзятые фразы)
+  A.removed = removedAll(scenes, words, durs, A.removed, P);
+  L.set('removed', A.removed);
   for (const v of Object.keys(pcm)) delete pcm[v]; // PCM больше не нужен
   // 6-7. лица (детектор) и оформление (вызов 2) идут одновременно: титрам и зуму лица нужны только в конце
   const O = (vids[0].vw || 0) > (vids[0].vh || 0) ? {w: 1920, h: 1080, land: true} : {w: 1080, h: 1920, land: false};
@@ -585,7 +666,11 @@ export async function runMontage({vids, target, styleId, sfxOn, omni, onStage, c
   let des = null;
   if (designOn) {
     if (dz && dz.fix && typeof dz.fix == 'object') { let n = 0; for (const [k, val] of Object.entries(dz.fix)) { const w = final[Math.round(+k) - 1]; if (!w || typeof val != 'string' || val.length > 40) continue; P.fix[w.v + ':' + w.i] = val.trim(); w.w = val.trim() || w.w; n++; } ctx.log.push('правок слов в вызове 2: ' + n); }
+    // сомнительные после правки слова убираются из титров
+    if (dz && Array.isArray(dz.doubt)) { let n = 0; for (const k of dz.doubt) { const w = final[Math.round(+k) - 1]; if (!w) continue; P.fix[w.v + ':' + w.i] = ''; n++; } if (n) ctx.log.push('сомнительных слов убрано из титров: ' + n); }
     des = dz ? designFrom(dz, final, ctx.log) : {style: 'lime', title: null, inserts: [], mood: 'мягко', progress: false};
+    // вшитые титры/графика в исходнике: свои титры по умолчанию выключены, сплит не применяется, вставки только вне зон вшитого текста
+    if (P.burned && P.burned.on) { des.burned = P.burned.where.slice(); ctx.log.push('в исходнике вшитые титры/графика (' + P.burned.where.join(', ') + '): свои титры выключены, без сплита'); }
     L.set('design', {style: des.style, title: des.title ? des.title.l1 + (des.title.l2 ? ' ' + des.title.l2 : '') : ''});
   }
   const style0 = styleId == 'auto' ? null : styleId;
@@ -608,20 +693,24 @@ export async function runMontage({vids, target, styleId, sfxOn, omni, onStage, c
   // раскладка оформления по готовому ролику: проверки кодом и живые данные (сам кадр рисует слой decor)
   let checks = [];
   if (des) { try { const t = now(); const {loadTitleFonts} = await import('./titles.js'); await loadTitleFonts(); let oo = 0; const segs = fixZoom(scenes.map((p) => { const g = {v: p.v, s: p.s, e: p.e, o: oo, zl: p.zl, fb: p.fb, lm: p.lm}; oo += p.e - p.s; return g; }), O.land);
-      let D = decorOut(des, {words, capPh: capPh.map((c) => ({...c}))}, segs, len, O.land);
+      let D = decorOut(des, {words, capPh: capPh.map((c) => ({...c}))}, segs, len, O.land, {noCaps: !!(P.burned && P.burned.on)});
       // третий вызов «критик» (по умолчанию выключен, см. отчёт 2b): лист кадров с оформлением в моменты вставок → только точечные правки, один раз
       if (critic && D && D.items.length) { stage('critic', 'Проверяю оформление', 'Claude смотрит кадры со вставками', 0.95); const tc = now();
         try { const im = await criticSheet(vids, scenes, segs, D, O); const cp = criticPrompt(D, des, final); const cr = await askJSON(cp, im ? [im] : []);
-          const n = applyCritic(cr, des, final, ctx.log); if (n) D = decorOut(des, {words, capPh: capPh.map((c) => ({...c}))}, segs, len, O.land); ctx.log.push('критик: правок ' + n); } catch (e) { ctx.log.push('критик не удался: ' + (e.message || e)); } T.critic = now() - tc; }
-      checks = decorChecks(D, segs); (D.log || []).forEach((x) => ctx.log.push(x));
+          const n = applyCritic(cr, des, final, ctx.log); if (n) D = decorOut(des, {words, capPh: capPh.map((c) => ({...c}))}, segs, len, O.land, {noCaps: !!(P.burned && P.burned.on)}); ctx.log.push('критик: правок ' + n); } catch (e) { ctx.log.push('критик не удался: ' + (e.message || e)); } T.critic = now() - tc; }
+      checks = decorChecks(D, segs);
+      { const ovl = overlapsOf(scenes); let o = 0, hole = 0; scenes.forEach((p) => { if (p.e - p.s < 0.04) hole++; o += p.e - p.s; }); checks.push({name: 'куски не пересекаются и идут без дыр', ok: !ovl.length && !hole, note: ovl.length ? ovl.slice(0, 3).map((x) => `В${x.v + 1} ${x.a.toFixed(2)}-${x.b.toFixed(2)}`).join(', ') : ''}); }
+      if (lenNote) checks.push({name: 'длина по цели', ok: false, note: lenNote}); (D.log || []).forEach((x) => ctx.log.push(x));
       const lv = decorLive(D); L.set('caps', lv.caps); L.set('inserts', lv.inserts); L.set('sfx', lv.sfx); L.set('checks', checks); T.decor = now() - t; } catch (e) { console.warn('decor', e); ctx.log.push('раскладка оформления не удалась: ' + (e.message || e)); } }
   stage('done', 'Готово', '', 1);
   L.flush();
   const scenesOut = scenes.map(({ci, w0, w1, ...p}) => ({...p, w0, w1}));
-  return {scenes: scenesOut, words, capPh, capStyle: style, design: des, checks, sfx: [], flash: [], omniPlan, clips: clipsOut, title: P.title,
+  // правки слов применяются к самим словам (список фраз в панели видит то же, что титры); исходное слово в raw
+  const wordsOut = {}; for (const [v, W] of Object.entries(words)) wordsOut[v] = W.map((w, i) => { const f = P.fix[v + ':' + i]; return f == null || f === w.w ? w : {...w, w: f, raw: w.w}; });
+  return {burned: P.burned || {on: false, where: []}, scenes: scenesOut, words: wordsOut, capPh, capStyle: style, design: des, checks, sfx: [], flash: [], omniPlan, clips: clipsOut, title: P.title,
     faces: scenes.map((p, k) => ({v: p.v, s: p.s, e: p.e, box: faces[k] || null})),
     plan: {structure: P.structure, candidates: P.cands.map((k) => ({v: k.v, i0: k.i0, i1: k.i1, score: k.score, gist: k.gist, len: r2(k.len)})), hold: [...P.hold]},
-    removed: A.removed, check, log: ctx.log, times: Object.fromEntries(Object.entries(T).map(([k, x]) => [k, Math.round(x)])),
+    removed: A.removed, lenNote, len: r2(scenes.reduce((a, p) => a + p.e - p.s, 0)), target: target || 0, check, log: ctx.log, times: Object.fromEntries(Object.entries(T).map(([k, x]) => [k, Math.round(x)])),
     debug: {prompt, design, fixInfo, sheetPlan: sp, sheets: sheets.map((s) => ({v: s.v, n: s.n, w: s.w, h: s.h, kb: Math.round(s.blob.size / 1024)})), lenPlan: r2(lenPlan), hallu, faceInfo, raw1: plan1, raw2: dz}};
 }
 

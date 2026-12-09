@@ -202,25 +202,35 @@ export function decorOut(design, ai, segs, outDur, land, opt = {}) {
   // 2) зона в кадре: по голове (лицо + волосы) за всё время вставки
   const capPH = (S.twoLevel ? S.capSize * 1.15 : S.capSize) * 1.3, capRoom = capPH + 0.04 * FH; // титр стоит на панели под графикой (как у orloff, 0,33-0,40 H) // у «Орлов» титр стоит на панели под графикой (как у orloff, 0,33-0,40 H)
   // place: раскладка одной вставки по зонам (noSplit: без панели); k не меньше 0,92, чтобы текст в карточках оставался 46-52 px
-  const place = (it, noSplit) => { const KS = land ? [1, 0.85, 0.72, 0.62] : noSplit ? [1, 0.92, 0.86] : [1, 0.92]; // в горизонтали кадр ниже: карточка может быть мельче в единицах ширины
+  // лица: куски без замера (кадры не декодировались, детектор не отработал) → безопасный режим для всего, что их задевает
+  const known = (a, b) => P.every((q) => q.o + q.e - q.s <= a + 1e-3 || q.o >= b - 1e-3 || q.fb);
+  out.facesUnknown = P.filter((q) => !q.fb).length; out.pieces = P.length;
+  // вшитые титры/графика исходника: полосы, куда графику не ставим; сплит выключен
+  const BURN = {bottom: [0.62, 1], top: [0, 0.3], middle: [0.3, 0.62]}, burned = (design.burned || []).map((z) => BURN[z]).filter(Boolean); out.burned = design.burned || [];
+  const hitsBurn = (y, h) => burned.some(([a, b]) => y < b * FH && y + h > a * FH);
+  const place = (it, noSplit) => { if (burned.length) noSplit = true; const unk = !known(it.T0, it.T1); const KS = land ? [1, 0.85, 0.72, 0.62] : noSplit ? [1, 0.92, 0.86] : [1, 0.92]; // в горизонтали кадр ниже: карточка может быть мельче в единицах ширины
     const Z = faceZone(P, it.T0, it.T1, 0.06, 'head'), zf = Z ? [Z[0] * FW, Z[1] * FH, Z[2] * FW, Z[3] * FH] : null;
     const Zb = faceZone(P, it.T0, it.T1, 0, 'head'); // голова до подбородка без запаса: после сдвига она целиком в кадре
     let rect = null, zone = null, sc = 1, m = null; it.split = 0; it.panel = 0;
     const zp = ZPREF[S.id] || ZPREF.lime, pref = [...(it.zone != 'auto' && it.zone != 'side' ? [it.zone] : []), ...(zp[it.type] || zp._), 'mid', 'top'].filter((z, i, a) => a.indexOf(z) == i && !(noSplit && z == 'split'));
     if (land) { const i = pref.indexOf('split'); if (i >= 0) pref.splice(i, 1); pref.unshift('side'); } // горизонталь: безопасный вариант, только свободные зоны (бока, над головой, низ), без сплита
+    if (unk) pref.splice(0, pref.length, 'band-top', 'band-low'); // лицо не измерено: только верхняя полоса и нижняя треть, без сплита
     const VARS = it.type == 'check' && (it.data.items || []).length >= 4 ? [1, 2] : [1];
     for (const z of pref) {
       const bare = z == 'split' && BARE.has(it.type);
-      for (const k of KS) for (const cv of VARS) { if (rect) break; it.cols = cv; const m0 = measure(it, S, FW, bare); if (m0.over) continue;
+      for (const k of (unk ? [1, 0.85, 0.72] : KS)) for (const cv of VARS) { if (rect) break; it.cols = cv; const m0 = measure(it, S, FW, bare); if (m0.over) continue;
         const w = m0.w * k, h = m0.h * k; let x, y, sh = 0, Pn = 0;
         if (z == 'side') { if (!land) continue; const L = zf ? zf[0] - mX : FW, R = zf ? FW - mX - zf[2] : FW; if (Math.max(L, R) < w) continue; x = L >= R ? Math.max(mX, (zf ? zf[0] : FW) - w - (L - w) / 2) : (zf ? zf[2] : 0) + (R - w) / 2; y = cl(FH * 0.42 - h / 2, yTop, yBot - h); }
         else if (z == 'top') { const lim = zf ? zf[1] - gap : yBot; if (lim - yTop < h) continue; x = (FW - w) / 2; y = yTop + Math.max(0, Math.min((lim - yTop - h) * 0.3, 0.04 * FH)); }
         else if (z == 'mid' || z == 'low') { const from = zf ? Math.max(zf[3] + gap, land ? FH * 0.5 : FH * 0.42) : (land ? FH * 0.55 : FH * 0.5); if (yBot - from < h) continue; x = z == 'low' && !land ? mX : (FW - w) / 2; y = from + Math.min((yBot - from - h) * 0.35, 0.05 * FH); }
+        else if (z == 'band-top') { if (yTop + h > 0.3 * FH) continue; x = (FW - w) / 2; y = yTop; }
+        else if (z == 'band-low') { const y0 = (land ? 0.64 : 0.66) * FH; if (y0 + h > yBot) continue; x = (FW - w) / 2; y = y0; }
         else if (z == 'split' && land) { if (!zf) continue; const Zc = faceZone(P, it.T0, it.T1, 0, 'head'); Pn = w + 2 * mX; sh = Math.max(0, zf[2] + gap - (FW - Pn)); if (sh > 0.35 * FW || (Zc && Zc[0] * FW - sh < 0.02 * FW)) continue; x = FW - Pn + mX; y = cl(FH * 0.45 - h / 2, yTop, yBot - h); }
         else if (z == 'split') { if (land || !zf) continue; Pn = yTop + h + 0.03 * FH + capRoom; sh = Math.max(0, Pn - zf[1]); if (sh > 0.45 * FH || (Zb && Zb[3] * FH + sh > 0.97 * FH)) continue; x = (FW - w) / 2; y = yTop; }
         else continue;
         // голова (с волосами, запас) не пересекается с графикой; у сплита голова уезжает вниз на sh и под панелью остаётся воздух 5% кадра
-        if (zf && z != 'split' && !(x + w <= zf[0] || x >= zf[2] || y + h <= zf[1] || y >= zf[3])) continue;
+        if (zf && z != 'split' && !unk && !(x + w <= zf[0] || x >= zf[2] || y + h <= zf[1] || y >= zf[3])) continue;
+        if (hitsBurn(y, h)) continue;
         rect = [x, y, w, h]; zone = z; sc = k; m = m0; if (z == 'split') { it.split = sh; it.panel = Pn; }
       }
       if (rect) break;
@@ -228,9 +238,16 @@ export function decorOut(design, ai, segs, outDur, land, opt = {}) {
     if (!rect) return false;
     it.rect = rect; it.sc = sc; it.m = m; it.zoneUsed = zone; it.bare = zone == 'split' && BARE.has(it.type); return true;
   };
+  const placeHookText = (it) => { const m0 = measure(it, S, FW, true), Zc = faceZone(P, it.T0, it.T1, 0.015, 'core'), Zh = faceZone(P, it.T0, it.T1, 0.015, 'head');
+    const w = Math.min(m0.w, FW * 0.9), k = w / m0.w, h = m0.h * k, free = (y) => (!Zc || y >= Zc[3] * FH || y + h <= Zh[1] * FH) && !hitsBurn(y, h);
+    const ys = [(land ? 0.62 : 0.64) * FH, Math.min((land ? 0.95 : 0.86) * FH - h, (Zc ? Zc[3] * FH + gap : 1e9)), (land ? 0.95 : 0.86) * FH - h, yTop].filter((y) => y >= yTop * 0.6 && y + h <= FH * 0.97);
+    const y = ys.find(free) ?? ((land ? 0.95 : 0.86) * FH - h); it.rect = [(FW - w) / 2, y, w, h]; it.sc = k; it.m = m0; it.zoneUsed = 'lowtext'; it.bare = true; return true; };
   for (const it of seq) {
     if (it.type == 'pause') { it.rect = [0, 0, FW, FH]; it.m = measure(it, S, FW); out.items.push(it); continue; }
-    if (!place(it)) { log.push(`вставка ${it.k} (${it.type}) на ${it.T0.toFixed(1)} с: нет места рядом с лицом, не показана`); continue; }
+    if (!place(it)) {
+      // хук обязателен: если карточке нет места, крупной строкой без подложки (с тенью) в нижней трети вместо титра, иначе в верхней полосе
+      if (it.type == 'hook' && placeHookText(it)) { log.push('хук: места для карточки нет, крупная строка ' + (it.rect[1] > FH / 2 ? 'в нижней трети' : 'в верхней полосе')); out.items.push(it); continue; }
+      log.push(`вставка ${it.k} (${it.type}) на ${it.T0.toFixed(1)} с: нет места рядом с лицом, не показана`); continue; }
     out.items.push(it);
   }
   // бюджет сплита: панель не дольше 55% ролика; лишние вставки (сначала самые длинные, хук последним) переезжают на видео (грудь, над головой)
@@ -264,12 +281,15 @@ export function decorOut(design, ai, segs, outDur, land, opt = {}) {
   const capPos = (a, b) => { const Z = faceZone(P, a, b, 0.015, 'core'), Zh = faceZone(P, a, b, 0.015, 'head'), zf = Z ? [Z[1] * FH, Z[3] * FH] : null;
     const lo = land ? 0.86 * FH : 0.64 * FH, hi = land ? 0.9 * FH : 0.8 * FH; let cy = lo, top = false;
     // под лицом (зона груди), иначе над головой, иначе ниже обычного (до 0,86 высоты: лицо важнее интерфейса Reels)
-    if (zf) { cy = cl(zf[1] + 0.02 * FH + capH / 2, lo, hi); if (cy - capH / 2 < zf[1]) { const up = Zh[1] * FH - 0.02 * FH - capH / 2; if (up - capH / 2 >= 0.12 * FH) { cy = up; top = true; } else cy = Math.min(land ? 0.93 * FH : 0.86 * FH, zf[1] + 0.01 * FH + capH / 2); } }
+    // титр никогда не на лице: по порядку под подбородком (грудь), у нижнего края, над головой, в верхней полосе; если всюду лицо, титр на этом куске не показывается
+    if (zf) { const fr = (y) => y - capH / 2 >= zf[1] || y + capH / 2 <= zf[0];
+      const C2 = [[cl(zf[1] + 0.02 * FH + capH / 2, lo, hi), false], [(land ? 0.95 : 0.87) * FH - capH / 2, false], [Zh[1] * FH - 0.02 * FH - capH / 2, true], [(land ? 0.06 : 0.1) * FH + capH / 2, true]].filter(([y]) => y - capH / 2 >= 0.04 * FH && y + capH / 2 <= 0.97 * FH && !(burned.length && hitsBurn(y - capH / 2, capH)));
+      const c0 = C2.find(([y]) => fr(y)); if (!c0) return {T0: a, T1: b, cy: null, hidden: true, mode: 'lt'}; cy = c0[0]; top = c0[1]; }
     return {T0: a, T1: b, cy, mode: modeOf(pieceAt(P, (a + b) / 2), top).mode}; };
   C.forEach((c, j) => {
     const n = C[j + 1]; let e = c.T1 + 0.7; if (n) e = Math.min(e, n.T0); e = Math.max(c.T1, e);
     const parts = []; for (const q of P) { const a = Math.max(c.T0, q.o), b = Math.min(e, q.o + q.e - q.s); if (b - a < 1e-3) continue; const x = capPos(a + 1e-3, b - 1e-3); x.T0 = a; x.T1 = b; const L = parts[parts.length - 1];
-      if (L && Math.abs(L.cy - x.cy) < 2 && L.mode == x.mode) L.T1 = b; else parts.push(x); }
+      if (L && (L.cy == null ? x.cy == null : x.cy != null && Math.abs(L.cy - x.cy) < 2) && L.mode == x.mode) L.T1 = b; else parts.push(x); }
     if (!parts.length) parts.push(capPos(c.T0, e));
     const g = out.splits.find((s) => c.T0 < s.T1 && e > s.T0);
     out.caps.push({T0: c.T0, T1: e, cy: parts[0].cy, mode: parts[0].mode, parts, cyS: g ? g.cyS : null, words: c.words, k: c.k});
@@ -306,13 +326,16 @@ export function decorChecks(D, segs) {
   const P = piecesOf(segs), {FW, FH} = D, R = [], add = (name, ok, note) => R.push({name, ok, note: note || ''});
   const inter = (r, f) => { if (!f) return 0; const x0 = Math.max(r[0], f[0] * FW), x1 = Math.min(r[0] + r[2], f[2] * FW), y0 = Math.max(r[1], f[1] * FH), y1 = Math.min(r[1] + r[3], f[3] * FH); return x1 > x0 && y1 > y0 ? (x1 - x0) * (y1 - y0) : 0; };
   // голова (лицо + волосы, запас 6%): ни вставка, ни панель сплита её не закрывают; у сплита голова сдвинута вниз
-  let bad = []; for (const it of D.items) { if (it.type == 'pause') continue; const sh = (it.split || 0) / FH; for (const q of P) { if (q.o + q.e - q.s <= it.T0 + 1e-3 || q.o >= it.T1 - 1e-3) continue; const f0 = faceOn(q), f = headOf(f0); if (!f) continue; const dx = D.land ? -(it.split || 0) / FW : 0, dy = D.land ? 0 : sh, z = [f[0] - 0.06 + dx, Math.min(f[1] - 0.05, coreOf(f0)[1] - 0.06) + dy, f[2] + 0.06 + dx, f[3] + 0.06 + dy];
+  const unkI = new Set(), unkC = new Set(); let hid = 0;
+  let bad = []; for (const it of D.items) { if (it.type == 'pause') continue; const sh = (it.split || 0) / FH; for (const q of P) { if (q.o + q.e - q.s <= it.T0 + 1e-3 || q.o >= it.T1 - 1e-3) continue; const f0 = faceOn(q), f = headOf(f0); if (!f) { unkI.add(it.type + '@' + it.T0.toFixed(1)); continue; } const dx = D.land ? -(it.split || 0) / FW : 0, dy = D.land ? 0 : sh, z = [f[0] - 0.06 + dx, Math.min(f[1] - 0.05, coreOf(f0)[1] - 0.06) + dy, f[2] + 0.06 + dx, f[3] + 0.06 + dy];
       if (inter(it.rect, z) > 0 || (it.panel && (D.land ? (FW - it.panel) / FW < f[2] + dx : it.panel / FH > f[1] + sh))) { bad.push(it.type + '@' + it.T0.toFixed(1)); break; } }
     if (sh && !D.land) { const fb = faceZone(P, it.T0, it.T1, 0, 'head'); if (fb && fb[3] + sh > 0.99) bad.push(it.type + '@' + it.T0.toFixed(1) + ' лицо уехало за низ'); } }
-  add('вставки не закрывают лицо и волосы', !bad.length, bad.join(', '));
-  bad = []; for (const c of D.caps) { if (capHidden(D, c)) continue; for (const pt of c.parts || [c]) { const r = capRect(D, c, pt.cy); for (const q of P) { if (q.o + q.e - q.s <= pt.T0 + 1e-3 || q.o >= pt.T1 - 1e-3) continue; const f = coreOf(faceOn(q)); if (f && inter(r, f) > 0) { bad.push(pt.T0.toFixed(1)); break; } } }
+  // где лицо не измерено, проверка не может быть зелёной: «не проверено» (ok: null) с пояснением
+  const fx = (name, bad, unk, extra) => add(name, bad.length ? false : unk.size ? null : true, bad.length ? bad.slice(0, 6).join(', ') : unk.size ? `не проверено: лицо не измерено (${[...unk].slice(0, 4).join(', ')})` : extra || '');
+  fx('вставки не закрывают лицо и волосы', bad, unkI);
+  bad = []; for (const c of D.caps) { if (capHidden(D, c)) continue; for (const pt of c.parts || [c]) { if (pt.cy == null) { hid++; continue; } const r = capRect(D, c, pt.cy); for (const q of P) { if (q.o + q.e - q.s <= pt.T0 + 1e-3 || q.o >= pt.T1 - 1e-3) continue; const f = coreOf(faceOn(q)); if (!f) { unkC.add(pt.T0.toFixed(1)); continue; } if (inter(r, f) > 0) { bad.push(pt.T0.toFixed(1)); break; } } }
     if (c.cyS != null && D.splits.some((g) => c.T0 < g.T1 && c.T1 > g.T0)) { const g = D.splits.find((s) => c.T0 < s.T1 && c.T1 > s.T0), r2 = capRect(D, c, c.cyS, true); for (const it of g.items) { const a = it.rect; if (c.T0 < it.T1 && c.T1 > it.T0 && !(r2[1] >= a[1] + a[3] || r2[1] + r2[3] <= a[1])) { bad.push(c.T0.toFixed(1) + ' на графике'); break; } } } }
-  add('титры не на лице и не на графике', !bad.length, bad.slice(0, 6).join(', '));
+  fx('титры не на лице и не на графике', bad, unkC, hid ? `титр спрятан на ${hid} кусках: лицо занимает весь кадр` : '');
   bad = D.items.filter((it) => it.type != 'pause' && (it.rect[0] < 0.05 * FW - 1 || it.rect[1] < 0.05 * FH - 1 || it.rect[0] + it.rect[2] > 0.95 * FW + 1 || it.rect[1] + it.rect[3] > 0.95 * FH + 1)).map((it) => it.type);
   add('тексты в полях 5%', !bad.length, bad.join(', '));
   // пустая панель сплита (нет ни одной вставки на экране) не дольше 0,3 с подряд
@@ -339,7 +362,7 @@ export function decorChecks(D, segs) {
   return R;
 }
 // титр спрятан целиком (под паузой, вставкой на груди или вставкой с теми же словами)
-function capHidden(D, c) { return D.items.some((it) => (it.type == 'pause' || it.hide || ['mid', 'low'].includes(it.zoneUsed) || (D.land && it.zoneUsed != 'side' && it.rect[1] + it.rect[3] > D.FH * 0.7)) && it.T0 <= c.T0 + 0.05 && it.T1 >= c.T1 - 0.05); }
+function capHidden(D, c) { return D.items.some((it) => (it.type == 'pause' || it.hide || ['mid', 'low', 'lowtext'].includes(it.zoneUsed) || (D.land && it.zoneUsed != 'side' && it.rect[1] + it.rect[3] > D.FH * 0.7)) && it.T0 <= c.T0 + 0.05 && it.T1 >= c.T1 - 0.05); }
 function capRect(D, c, cy, panel) { const S = D.S, two = !panel && S.twoLevel && c.words.some((x) => x.key) && c.words.length > 1, n = c.words.map((w) => w.w).join(' ');
   const w = Math.min(D.FW * 0.88, textW(two ? S.capB : S.cap, two ? S.capKeySize : S.capSize, n) * (two ? 0.6 : 1) + 40); const h = two ? S.capKeySize * 0.82 + S.capSize * 1.05 + 14 : S.capSize * 1.3; return [(D.FW - w) / 2, cy - h / 2, w, h]; }
 
@@ -365,7 +388,7 @@ export function drawDecor(g, W, H, T, D) {
   if (!D) return;
   const k = W / D.FW, S = D.S, FW = D.FW, FH = D.FH; g.save(); g.scale(k, k);
   let capHide = false, pauseOn = false;
-  for (const it of D.items) if (T >= it.T0 && T < it.T1) { if (it.type == 'pause') pauseOn = true; if (it.type == 'pause' || it.hide || it.zoneUsed == 'mid' || it.zoneUsed == 'low' || (D.land && it.zoneUsed != 'side' && it.rect[1] + it.rect[3] > FH * 0.7)) capHide = true; }
+  for (const it of D.items) if (T >= it.T0 && T < it.T1) { if (it.type == 'pause') pauseOn = true; if (it.type == 'pause' || it.hide || it.zoneUsed == 'mid' || it.zoneUsed == 'low' || it.zoneUsed == 'lowtext' || (D.land && it.zoneUsed != 'side' && it.rect[1] + it.rect[3] > FH * 0.7)) capHide = true; }
   // мягкое затемнение низа под белыми титрами (только где фон яркий или пёстрый)
   const da = dimAt(D, T); if (da > 0.01 && !pauseOn) { const gr = g.createLinearGradient(0, FH * 0.5, 0, FH); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.5, `rgba(0,0,0,${(da * 0.6).toFixed(3)})`); gr.addColorStop(1, `rgba(0,0,0,${da.toFixed(3)})`); g.fillStyle = gr; g.fillRect(0, FH * 0.5, FW, FH * 0.5); }
   // панель сплита: видео уехало вниз на sh*k, панель стиля занимает верх
@@ -425,7 +448,8 @@ function drawItem(g, it, T, D) {
       if (!it.bare) card(g, 0, 0, Wm, Hm, S.A, S.r, true);
       const p0 = f.pad; let x0 = p0;
       if (d.num != null) { const r0 = 52, ccy = p0 + f.s1 * 0.4; g.beginPath(); g.arc(p0 + r0, ccy, r0, 0, 7); g.fillStyle = S.id == 'orloff' ? '#1C4A36' : S.A.acc; g.fill(); txt(g, String(d.num), p0 + r0, ccy + 21, S.head, 60, S.id == 'orloff' ? '#FFFFFF' : S.A.ink, 'center'); x0 = p0 + f.nw; }
-      const cols = it.bare ? {title: S.bare.title, ital: S.bare.ital, grad: true} : {title: S.A.title, ital: S.A.ital, grad: true};
+      const lt = it.zoneUsed == 'lowtext'; if (lt) { g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 18; g.shadowOffsetY = 2; }
+      const cols = lt ? {title: '#FFFFFF', ital: S.pauseAcc, grad: false} : it.bare ? {title: S.bare.title, ital: S.bare.ital, grad: true} : {title: S.A.title, ital: S.A.ital, grad: true};
       title2(g, it, T, x0, p0, Wm - x0 - p0, f, S, cols, d.num != null ? 'left' : 'center'); break; }
     case 'num': {
       if (!it.bare) card(g, 0, 0, Wm, Hm, A, S.r, true);
@@ -544,7 +568,7 @@ function drawPause(g, it, T, D) {
 // титр: одна строка, смена жёсткая; «Орлов» без плашки 62 px, «Лайм» крупно жирно, акцентное слово огромным вторым уровнем
 function drawCap(g, T, D, st) {
   const S = D.S; let c = null; for (const x of D.caps) { if (T < x.T0) break; if (T < x.T1) { c = x; break; } } if (!c) return;
-  if (D.items.some((it) => (it.type == 'pause' || it.hide || ['mid', 'low'].includes(it.zoneUsed)) && T >= it.T0 && T < it.T1)) return;
+  if (D.items.some((it) => (it.type == 'pause' || it.hide || ['mid', 'low', 'lowtext'].includes(it.zoneUsed)) && T >= it.T0 && T < it.T1)) return;
   const pt = (c.parts || []).find((x) => T >= x.T0 && T < x.T1) || c, landS = st && D.land; const cy = st && !D.land ? st.g.cyS : pt.cy; if (cy == null) return;
   const mode = st && !D.land ? (S.panelCap == 'dk' ? 'panel' : 'lt') : pt.mode, CX = landS ? (D.FW - st.P) / 2 : D.FW / 2;
   let k = -1; c.words.forEach((w, j) => { if (T >= w.T0 - 0.03) k = j; });

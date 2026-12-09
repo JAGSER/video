@@ -18,7 +18,7 @@ export async function transcribePcm(pcm, rate, onProg, segs) {
   const wins = asrWindows(sm.segs, dur);
   const id = ++seq, w = getWorker();
   // копию не делаем: воркер получает тот же буфер (структурное клонирование), главный поток свой PCM сохраняет
-  const r = await new Promise((res, rej) => { waits.set(id, {res, rej, prog: (d) => onProg && onProg({stage: d.stage, p: d.p, part: d.part})}); w.postMessage({id, pcm, lang: 'russian', wins, rate}); });
+  const r = await new Promise((res, rej) => { waits.set(id, {res, rej, prog: (d) => onProg && onProg({stage: d.stage, p: d.p, part: d.part, draft: d.draft, win: d.win, at: d.at, dur})}); w.postMessage({id, pcm, lang: 'russian', wins, rate}); });
   const words = (r.words || []).filter((x) => x.t0 < dur - 0.05).map((x) => ({...x, t1: Math.min(dur, Math.max(x.t0 + 0.05, x.t1))}));
   return {words, text: r.text, segs: sm.segs, dur};
 }

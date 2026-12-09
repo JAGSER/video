@@ -214,12 +214,23 @@ export default function App() {
   // кадр из нового видео для анимации добавления
   const thumbOf = (url, dur) => new Promise((res) => { const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url; let done = false; const fin = (x) => { if (!done) { done = true; res(x); } };
     v.onloadeddata = () => { v.currentTime = Math.min(dur * 0.3, 2); }; v.onseeked = () => { try { const c = document.createElement('canvas'), sc = 360 / Math.max(v.videoWidth, v.videoHeight); c.width = Math.round(v.videoWidth * sc); c.height = Math.round(v.videoHeight * sc); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); fin(c); } catch (e) { fin(null); } }; v.onerror = () => fin(null); setTimeout(() => fin(null), 2500); });
+  // видео реально показывается и разбирается? <video> даёт картинку (ширина > 0, кадр рисуется) и декодер кадров (WebCodecs) его берёт.
+  // HEVC с айфона в Chrome на многих ПК не декодируется: тогда vid.bad = {codec}, ИИ-монтаж не запускается
+  async function decodeCheck(file, meta, thumb) {
+    let codec = null, can = true;
+    try { const input = new Input({source: new BlobSource(file), formats: ALL_FORMATS}); const trk = await input.getPrimaryVideoTrack(); if (!trk) return {codec: null, why: 'novideo'}; codec = trk.codec; can = await trk.canDecode(); } catch (e) { can = false; }
+    if (meta.vw > 0 && thumb && thumb.width > 0 && can) return null;
+    return {codec: codec || '', why: !meta.vw || !thumb || !thumb.width ? 'play' : 'decode'};
+  }
   async function loadVideo(file, append) {
     const fd = {lab: '', main: true, imgs: []}; fxE('load', fd);
-    const url = URL.createObjectURL(file), meta = await meta0(url);
+    const url = URL.createObjectURL(file); let meta = await Promise.race([meta0(url), new Promise((r) => setTimeout(() => r({dur: 0}), 5000))]), forceBad = null; // без ответа 5 с: файл не открылся
+    // браузер файл не открыл: смотрим дорожки сами; есть видеодорожка (например HEVC) — видео добавляется с понятным сообщением вместо молчаливой ошибки
+    if (!meta.dur || !isFinite(meta.dur)) { try { const input = new Input({source: new BlobSource(file), formats: ALL_FORMATS}); const trk = await input.getPrimaryVideoTrack(); if (trk) { const d = await input.computeDuration(); if (d > 0) { meta = {dur: d, vw: 0, vh: 0, vw0: trk.displayWidth, vh0: trk.displayHeight}; forceBad = {codec: trk.codec || '', why: 'play'}; } } } catch (e) {} }
     if (!meta.dur || !isFinite(meta.dur)) return toast(tr('Видео не открылось', 'Could not open the video'));
-    thumbOf(url, meta.dur).then((c) => { if (c) fd.imgs.push(c); });
-    const vid = {url, dur: meta.dur, vw: meta.vw || 1080, vh: meta.vh || 1920, name: file.name || 'видео'};
+    const thP = thumbOf(url, meta.dur); thP.then((c) => { if (c) fd.imgs.push(c); });
+    const vid = {url, dur: meta.dur, vw: meta.vw || meta.vw0 || 1080, vh: meta.vh || meta.vh0 || 1920, name: file.name || 'видео', ...(forceBad ? {bad: forceBad} : {})};
+    if (!forceBad) thP.then((c) => decodeCheck(file, meta, c)).then((bad) => { if (!bad) return; update((st) => { if (st.vids) st.vids = st.vids.map((x) => (x.url == url ? {...x, bad} : x)); }, false); });
     if (!append) {
       clearVideo(true); files.current = [file];
       setS({...EMPTY, dur: vid.dur, vw: vid.vw, vh: vid.vh, src: url, vids: [vid], scenes: [{v: 0, s: 0, e: vid.dur, s0: 0, e0: vid.dur, sc: 0}], scOrder: [0], autoDone: {}});
@@ -675,6 +686,7 @@ ${subs}
   const aiLive = useRef({});
   async function aiMontage(opt) {
     const st0 = SRef.current; if (!st0.vids || !st0.vids.length) return;
+    if (st0.vids.some((x) => x.bad)) { toast(tr('Одно из видео не показывается в этом браузере: ИИ-монтаж не запущен', 'A video can\'t be decoded in this browser: AI edit not started'), false, 6000); return; }
     const aiRun = ++aiN.current, r0 = runId.current, alive = () => aiN.current == aiRun && runId.current == r0, t0 = performance.now();
     let last = {k: 'ai', fx: 'speech', t: tr('ИИ-монтаж', 'AI edit'), s: '', p: 0.01, t0};
     const stage = (o) => { if (!alive()) return; last = {...last, ...o}; setBusy({...last}); };
@@ -689,7 +701,7 @@ ${subs}
       stage({fx: 'subs', t: tr('Ставлю титры и звуки', 'Adding captions and sounds'), s: '', p: 0.95});
       await loadTitleFonts();
       // v: 2 — формат этапа 2а: звуки и вспышки пусты (их поставит следующий этап по событиям), лица по кускам, план и вырезки для показа
-      update((st) => { st.scenes = res.scenes; st.scOrder = res.scenes.map((_, i) => i); st.ai = {v: 2, words: res.words, capPh: res.capPh, capStyle: opt.style == 'off' ? 'off' : res.capStyle, sfx: [], flash: [], sfxOn: opt.sfx !== false, omni: [], clips: res.clips.map((c) => ({v: c.v, i0: c.i0, i1: c.i1, why: c.why, beat: c.beat, score: c.score, drop: c.drop})), faces: res.faces, plan: res.plan, removed: res.removed, check: res.check, title: res.title, design: res.design ? {...res.design, style: opt.dstyle && opt.dstyle != 'auto' ? opt.dstyle : res.design.style} : null, gfxOff: opt.gfx === false, checks: res.checks || [], opt}; });
+      update((st) => { st.scenes = res.scenes; st.scOrder = res.scenes.map((_, i) => i); st.ai = {v: 2, words: res.words, capPh: res.capPh, capStyle: opt.style == 'off' || (res.burned && res.burned.on && opt.caps !== true) ? 'off' : res.capStyle, capStyleOn: res.capStyle, burned: res.burned || null, lenNote: res.lenNote || '', sfx: [], flash: [], sfxOn: opt.sfx !== false, omni: [], clips: res.clips.map((c) => ({v: c.v, i0: c.i0, i1: c.i1, why: c.why, beat: c.beat, score: c.score, drop: c.drop})), faces: res.faces, plan: res.plan, removed: res.removed, check: res.check, title: res.title, design: res.design ? {...res.design, style: opt.dstyle && opt.dstyle != 'auto' ? opt.dstyle : res.design.style} : null, gfxOff: opt.gfx === false, checks: res.checks || [], opt}; });
       setBusy(null); setTimeout(save, 300);
       const L = res.scenes.reduce((a, p) => a + p.e - p.s, 0);
       toast(tr('Готово: ', 'Done: ') + res.clips.length + tr(' фраз, ', ' clips, ') + L.toFixed(0) + tr(' с', ' s'), true, 4000);
