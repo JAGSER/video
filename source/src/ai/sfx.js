@@ -44,6 +44,8 @@ export function marksOut(list, scenes) {
 // проигрывание в плеере: звук запускается, когда время ролика проходит его отметку
 let AC = null; const BUF = {};
 function ac() { if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} } return AC; }
+// общий AudioContext приложения (звуки и фейды звука видео на склейках в плеере)
+export const audioCtx = ac;
 export async function preloadSfx(ids) {
   const a = ac(); if (!a) return;
   await Promise.all([...new Set(ids)].filter((id) => SFX[id] && !BUF[id]).map(async (id) => { try { const r = await fetch(sfxUrl(id)); BUF[id] = await a.decodeAudioData(await r.arrayBuffer()); } catch (e) {} }));

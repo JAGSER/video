@@ -281,3 +281,156 @@
 .st .st-aigo{height:40px;margin-top:8px;font-size:14px;border-radius:12px}
 .st .st-float button.on{background:rgba(var(--accr,198,255,61),.25)}
 .st .st-sw:disabled{opacity:.45}
+
+/* ===== ПК на широком экране: колонка функций, плеер, фразы/процесс, лента ===== */
+.st.min.pcw{display:grid;grid-template-columns:280px minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:14px 16px;padding:16px;align-items:stretch;justify-content:stretch}
+.st.min.pcw.side{grid-template-columns:280px minmax(0,1fr) 360px}
+.pcw .st-pcl{grid-row:1/3;grid-column:1;display:flex;flex-direction:column;gap:12px;min-height:0}
+.pcw .st-logo{font-size:28px;line-height:1;padding:4px 2px 2px}
+.st.pcw .st-add{height:46px;font-size:15px;border-radius:14px;flex:none}
+/* блок ИИ-монтажа прямо в колонке */
+.st-aiset.in{position:static;transform:none;width:auto;max-height:none;flex:0 1 auto;min-height:0;overflow-y:auto;background:#111117;box-shadow:none;border-radius:18px;padding:14px;gap:7px;scrollbar-width:thin;scrollbar-color:#2a2a35 transparent;touch-action:pan-y}
+.st-aiset.in .st-aihead{font-size:16px}
+.st-aiset.in .st-view.sm{align-self:stretch;display:flex}.st-aiset.in .st-view.sm button{flex:1;padding:5px 0}
+.st .st-aiset.in .st-aigo{height:46px;font-size:15px;border-radius:14px;margin-top:10px;flex:none}
+.st-aiset.off>*:not(.st-aihead):not(.st-aitxt){opacity:.4;pointer-events:none}
+.pcw .st-pcfoot{margin-top:auto;display:flex;flex-direction:column;gap:10px;flex:none}
+.st.pcw .st-pcexp{height:40px;font-size:14px;border-radius:12px;width:100%}
+.st.pcw .st-pcexp .st-dot{left:12px}
+.pcw .st-pcrow{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.st.pcw .st-gear{width:34px;height:34px;line-height:34px;background:#17171D!important;box-shadow:none}
+.st.pcw .st-gear.on{background:var(--acc)!important}
+.pcw .st-pcrow .st-view.sm{box-shadow:none;align-self:center}
+.pcw .st-pcrow .st-set{position:absolute;left:0;bottom:44px;z-index:30;min-width:220px}
+.pcw .st-pcrow .st-set .st-view.sm{align-self:flex-start}
+/* центр: видео целиком в своей коробке, под ним строка управления */
+.pcw .st-pcc{grid-row:1;grid-column:2/-1;position:relative;min-width:0;min-height:0;display:flex;flex-direction:column;align-items:center;gap:10px}
+.pcw.side .st-pcc{grid-column:2}
+.pcw .st-pcc .st-pbox{flex:1;align-self:stretch;min-height:0}
+.pcw .st-player{border-radius:16px;box-shadow:none}
+.pcw .st-drop{inset:0;border-radius:22px;border:2px dashed #2a2a35;background:#101016;transition:border-color .15s,background .15s}
+.pcw .st-drop:hover{border-color:var(--acc);background:#13131a}
+.pcw .st-drop b{font-size:22px}.pcw .st-drop span{font-size:15px}
+.pcw .st-drop svg.ar{width:56px;height:56px}
+.st-pcbar{flex:none;display:flex;align-items:center;gap:10px;height:44px;padding:0 6px;border-radius:999px;background:#17171D}
+.st .st-pcbar button{width:34px;height:34px;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.st .st-pp{background:var(--acc);color:#0B0B0F}.st .st-pp:hover{background:var(--acc);filter:brightness(1.08)}
+.st-pp .i-pause{display:none}.st-pp.on .i-pause{display:flex}.st-pp.on .i-play{display:none}.st-pp span{display:flex}
+.st-time{font:700 14px Inter,sans-serif;font-variant-numeric:tabular-nums;color:#F4F4F6;min-width:96px;text-align:center}
+.st-sep{width:1px;height:20px;background:#2a2a35}
+.st .st-pmic{background:transparent;color:#F4F4F6}.st .st-pmic:hover{background:#26262F}
+.st .st-pmic.rec{background:#ff3d5a;color:#fff;animation:stBlink .9s infinite}
+.st-said2{max-width:320px;padding-right:12px;font:600 13px Inter,sans-serif;color:#C8C8D4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* правая колонка */
+.st-pcside{grid-row:1;grid-column:3;min-height:0;display:flex;flex-direction:column;background:#111117;border-radius:18px;overflow:hidden}
+.st-phhead{padding:16px 18px 12px;display:flex;flex-direction:column;gap:3px;border-bottom:1px solid #1d1d26}
+.st-phhead b{font:800 17px/1.25 Inter,sans-serif;color:#F4F4F6}
+.st-phhead span{font:600 13px Inter,sans-serif;color:#8A8A99}
+.st-phbox{position:relative;flex:1;min-height:0;overflow-y:auto;padding:8px;scrollbar-width:thin;scrollbar-color:#2a2a35 transparent;touch-action:pan-y}
+.st-phr{display:flex;align-items:flex-start;gap:10px;padding:10px 8px 10px 10px;border-radius:12px;cursor:pointer;transition:background .15s}
+.st-phr:hover{background:#18181f}
+.st-phr .n{flex:none;width:22px;height:22px;border-radius:7px;background:#1C1C24;color:#A1A1AA;font:800 11px/22px Inter,sans-serif;text-align:center;margin-top:1px}
+.st-phr .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.st-phr .tx b{font:600 14px/1.35 Inter,sans-serif;color:#E4E4EA}
+.st-phr .tx i{font:500 12px/1.3 Inter,sans-serif;font-style:normal;color:#6E6E7E}
+.st-phr .d{flex:none;font:600 12px Inter,sans-serif;font-variant-numeric:tabular-nums;color:#8A8A99;margin-top:3px}
+.st .st-phr .x{flex:none;width:24px;height:24px;padding:0;border-radius:8px;background:transparent;color:#6E6E7E;font-size:11px;opacity:0;margin-top:0}
+.st-phr:hover .x{opacity:1}.st .st-phr .x:hover{background:#3a1a1e;color:#ff8a8a}
+.st-phr.on{background:rgba(var(--accr,198,255,61),.12)}
+.st-phr.on .n{background:var(--acc);color:#0B0B0F}
+.st-phr.on .tx b{color:#fff}
+.st-phempty{padding:24px 12px;color:#8A8A99;font-weight:600;font-size:13px;text-align:center}
+/* процесс */
+.st-prochead{padding:16px 18px 14px;display:flex;flex-direction:column;gap:3px}
+.st-prochead b{font:800 16px/1.25 Inter,sans-serif;color:var(--acc)}
+.st-prochead span{font:500 13px Inter,sans-serif;color:#A1A1AA;min-height:17px}
+.st-procbar{position:relative;height:6px;margin-top:10px;border-radius:3px;background:#22222c}
+.st-procbar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--acc);transition:width .4s}
+.st-procbar em{position:absolute;right:0;top:-24px;font:800 13px Inter,sans-serif;font-style:normal;color:#F4F4F6;font-variant-numeric:tabular-nums}
+.st-procbody{position:relative;flex:1;min-height:0}
+.st-procbody .st-stage{background:transparent;transition:none}
+/* лента и правки снизу */
+.pcw .st-pcb{grid-row:2;grid-column:2/-1;position:relative;background:#111117;border-radius:18px;padding:10px 12px 12px}
+.pcw .st-pcb .st-strip{position:relative;left:auto;right:auto;bottom:auto;padding:0;background:transparent;border-radius:0;transform:none!important;opacity:1!important}
+.pcw .st-pcb .st-striplab{min-height:34px;display:flex;align-items:center;padding-left:168px;margin:0 0 8px;font-size:12px;cursor:default}
+.pcw .st-pcb .st-blocks,.pcw .st-pcb .st-blk{height:62px}
+.st-pctools{position:absolute;left:12px;top:10px;z-index:9;display:flex;gap:4px}
+.st .st-pctools button{width:36px;height:34px;padding:0;border-radius:10px;background:#1C1C24;display:flex;align-items:center;justify-content:center}
+.st .st-pctools button:hover{background:#26262F}
+
+/* ===== телефон: кнопка ИИ-монтажа в верхней строке и нижняя шторка ===== */
+.st .st-tools.ph .st-aib{flex:1.25;color:var(--acc);box-shadow:inset 0 0 0 1.5px var(--acc)}
+.st .st-tools.ph .st-aib.on{background:var(--acc);color:#0B0B0F}
+.st-dim{position:absolute;left:0;right:0;top:48px;bottom:0;z-index:11;background:rgba(5,5,8,.45);animation:stDim .2s ease-out both}
+@keyframes stDim{from{opacity:0}}
+.st-aiset.sheet{left:0;right:0;top:auto;bottom:0;transform:none;width:auto;max-height:calc(100% - 52px);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;border-radius:22px 22px 0 0;background:#111117;padding:6px 16px calc(18px + env(safe-area-inset-bottom));gap:7px;box-shadow:0 -10px 30px rgba(0,0,0,.45);animation:stSheet .28s cubic-bezier(.2,.9,.3,1) both}
+@keyframes stSheet{from{transform:translateY(100%)}to{transform:none}}
+.st-grab{display:block;width:40px;height:4px;border-radius:2px;background:#3A3A46;margin:2px auto 6px;flex:none}
+.st .st-aiset.sheet .st-aigo{height:46px;font-size:15px;border-radius:14px;flex:none}
+.st-aiset.sheet .st-view.sm{align-self:stretch;display:flex}.st-aiset.sheet .st-view.sm button{flex:1}
+/* ПК: видео и строка под ним одной группой по центру */
+.pcw .st-pcc .st-pbox{flex-direction:column;gap:10px}
+.pcw .st-note{top:12px;bottom:auto}
+.pcw .st-pcrow .st-set{background:#17171D;min-width:250px;box-shadow:0 0 0 1px #2a2a35,0 14px 40px rgba(0,0,0,.6)}
+/* низкое окно: кнопка «Смонтировать» всегда видна, настройки прокручиваются над ней */
+.st .st-aiset.in .st-aigo{position:sticky;bottom:0;z-index:2;box-shadow:0 14px 0 #111117,0 -12px 14px #111117}
+@media (max-height:760px){.st-aiset.in{gap:5px;padding:12px}.st-aiset.in .st-aitxt{display:none}.pcw .st-logo{font-size:24px}}
+/* живой экран ИИ-монтажа (aiviz.js) */
+.st-viz{position:absolute;inset:0;overflow:hidden}
+.st-proc .st-viz{position:relative;flex:1;min-height:0}
+.st-viz canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.st-viz.ov{z-index:10;background:#0E0E16;animation:stVizIn .45s cubic-bezier(.2,.9,.3,1) both}
+@keyframes stVizIn{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}
+/* крестик удаления фразы на сенсорных экранах виден всегда */
+@media (hover:none),(pointer:coarse){.st .st-phr .x{opacity:1}}
+/* строка управления сбоку от вертикального видео (ПК) */
+.st-under.side{position:absolute;bottom:0;z-index:3}
+.st-under.side .st-pcbar{flex-direction:column;height:auto;width:58px;padding:6px 0;gap:8px;border-radius:24px}
+.st-under.side .st-time{min-width:0;font-size:12px;line-height:1.2;width:58px}
+.st-under.side .st-sep{width:20px;height:1px}
+.st-under.side .st-said2{position:absolute;left:54px;bottom:6px;max-width:240px;background:#17171D;border-radius:12px;padding:8px 12px}
+/* нижний лист на низких телефонах: кнопка «Смонтировать» всегда видна, остальное прокручивается */
+.st .st-aiset.sheet .st-aigo{position:sticky;bottom:0;z-index:2;box-shadow:0 18px 0 #111117,0 -12px 14px #111117}
+/* вкладки результата: «Фразы» и «Оформление» (ПК), «Настройки / Оформление / Фразы» (шторка телефона) */
+.st-rtabs{display:flex;gap:4px;margin-top:10px;padding:3px;border-radius:999px;background:#17171D;align-self:flex-start}
+.st .st-rtabs button{height:28px;padding:0 14px;border-radius:999px;background:transparent;color:#A1A1AA;font:700 12.5px Inter,sans-serif;box-shadow:none}
+.st .st-rtabs button.on{background:var(--acc);color:#0B0B0F}
+.st-rtabs.sh{margin:0 0 4px;align-self:stretch}.st .st-rtabs.sh button{flex:1;padding:0 6px}
+.st-aiset.tabbed{min-height:min(70%,560px)}
+.st-aiset .st-phl.bare{display:flex;flex-direction:column;min-height:0;margin:0 -8px}
+.st-aiset .st-phl.bare .st-phbox{padding:2px 0;overflow:visible}
+/* блок «Оформление» */
+.st-dz{display:flex;flex-direction:column;gap:8px;padding:6px 4px}
+.st-dzl{font:700 12px Inter,sans-serif;color:#8A8A99;margin-top:4px}
+.st-dzst{align-self:stretch;display:flex}.st-dzst button{flex:1}
+.st-dzsw{display:flex;gap:6px;flex-wrap:wrap}.st .st-dzsw .st-sw{flex:1;height:34px;padding:0 6px;font-weight:700;white-space:nowrap}
+.st-dzins{display:flex;flex-direction:column;gap:4px}
+.st-dzi{display:flex;align-items:center;gap:8px;padding:8px 6px 8px 10px;border-radius:12px;background:#17171F;cursor:pointer}
+.st-dzi:hover{background:#1d1d27}
+.st-dzi .tm{flex:none;font:700 12px Inter,sans-serif;font-variant-numeric:tabular-nums;color:#8A8A99;min-width:30px}
+.st-dzi .ty{flex:none;padding:2px 8px;border-radius:999px;background:rgba(var(--accr,198,255,61),.16);color:var(--acc);font:800 11px Inter,sans-serif}
+.st-dzi .tx{flex:1;min-width:0;font:600 13px Inter,sans-serif;color:#E4E4EA;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st .st-dzi .x{flex:none;width:26px;height:26px;padding:0;border-radius:8px;background:transparent;color:#8A8A99;font-size:11px}
+.st .st-dzi .x:hover{background:#3a1a1e;color:#ff8a8a}
+.st-dzgone{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 6px 6px 12px;border-radius:12px;background:#22222c;font:600 13px Inter,sans-serif;color:#C8C8D4}
+.st .st-dzgone button{height:28px;padding:0 12px;border-radius:9px;background:var(--acc);color:#0B0B0F;font:800 12px Inter,sans-serif}
+.st-dzck{margin-top:4px;padding:8px 12px;border-radius:12px;background:rgba(var(--accr,198,255,61),.08);color:#B9D98A;font:600 12px Inter,sans-serif}
+.st-dzck.bad{background:#2a1618;color:#FFB4A8}
+/* правка слов титров у выбранной фразы */
+.st-phr.sel{background:#18181f}
+.st-caped{display:flex;flex-direction:column;gap:5px;margin-top:6px;cursor:default}
+.st-caped em{font:600 11px Inter,sans-serif;font-style:normal;color:#6E6E7E}
+.st-caped input{height:32px;padding:0 10px;border:1px solid #2a2a35;border-radius:9px;background:#0F0F14;color:#F4F4F6;font:600 14px Inter,sans-serif;outline:none}
+.st-caped input:focus{border-color:var(--acc)}
+.st-viz.ov.tail{animation:stVizOut .45s ease 1.35s both}
+@keyframes stVizOut{to{opacity:0}}
+.st .st-dz .st-view.sm{align-self:stretch;display:flex}.st .st-dz .st-view.sm button{flex:1}
+/* стиль титров: лента пилюль с прокруткой */
+.st-dzcap{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin;scrollbar-color:#2a2a35 transparent;touch-action:pan-x;-webkit-overflow-scrolling:touch}
+.st .st-dzcap .st-sw{flex:none;font-weight:800;white-space:nowrap}
+/* стилизация сцен Gemini Omni: свёрнутый блок */
+.st .st-dzomh{display:flex;align-items:center;justify-content:space-between;width:100%;height:36px;margin-top:6px;padding:0 12px;border-radius:12px;background:#17171F;color:#C8C8D4;font:700 13px Inter,sans-serif;box-shadow:none}
+.st .st-dzomh i{font-style:normal;color:#8A8A99}
+.st-dzom{display:flex;flex-direction:column;gap:6px;padding:4px 2px}
+.st .st-dzomgo{height:40px;border-radius:12px;font-size:14px}

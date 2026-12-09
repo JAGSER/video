@@ -1,5 +1,5 @@
-// Точка входа ИИ-монтажа: звук -> паузы и слова -> план Claude -> куски, титры, звуки.
-import {extractPcm, speechMap} from './audio.js';
+// Точка входа ИИ-монтажа: звук -> паузы, огибающая и слова (Whisper на устройстве).
+import {extractPcm, speechMap, envelope, asrWindows} from './audio.js';
 
 let worker = null, seq = 0;
 const waits = new Map();
@@ -10,17 +10,29 @@ function getWorker() {
   return worker;
 }
 
-// распознать речь ролика: {words:[{w,t0,t1}], segs (речь), dur}
-export async function transcribe(url, onProg) {
-  const a = await extractPcm(url, (p) => onProg && onProg({stage: 'audio', p}));
-  if (!a) return {words: [], segs: [], dur: 0, noAudio: true};
-  const sm = speechMap(a.pcm, a.rate);
-  if (!sm.segs.length) return {words: [], segs: [], dur: a.dur};
+// распознать готовый PCM (16 кГц моно). onProg({stage, p, part}): part = слова очередного окна
+export async function transcribePcm(pcm, rate, onProg, segs) {
+  const dur = pcm.length / rate;
+  const sm = segs ? {segs} : speechMap(pcm, rate);
+  if (!sm.segs.length) return {words: [], segs: [], dur};
+  const wins = asrWindows(sm.segs, dur);
   const id = ++seq, w = getWorker();
-  const r = await new Promise((res, rej) => { waits.set(id, {res, rej, prog: (d) => onProg && onProg({stage: d.stage, p: d.p})}); w.postMessage({id, pcm: a.pcm, lang: 'russian'}, []); });
-  // слова за концом ролика и повторы-«галлюцинации» на тишине отбрасываем
-  const words = (r.words || []).filter((w) => w.t0 < a.dur - 0.05).map((w) => ({...w, t1: Math.min(a.dur, Math.max(w.t0 + 0.05, w.t1))}));
-  return {words, text: r.text, segs: sm.segs, dur: a.dur};
+  // копию не делаем: воркер получает тот же буфер (структурное клонирование), главный поток свой PCM сохраняет
+  const r = await new Promise((res, rej) => { waits.set(id, {res, rej, prog: (d) => onProg && onProg({stage: d.stage, p: d.p, part: d.part})}); w.postMessage({id, pcm, lang: 'russian', wins, rate}); });
+  const words = (r.words || []).filter((x) => x.t0 < dur - 0.05).map((x) => ({...x, t1: Math.min(dur, Math.max(x.t0 + 0.05, x.t1))}));
+  return {words, text: r.text, segs: sm.segs, dur};
 }
 
-export {extractPcm, speechMap};
+// распознать речь ролика: {words:[{w,t0,t1}], segs (речь), env (громкость 10 мс), dur, pcm (если keepPcm)}
+export async function transcribe(url, onProg, opt = {}) {
+  const a = await extractPcm(url, (p) => onProg && onProg({stage: 'audio', p}));
+  if (!a) return {words: [], segs: [], dur: 0, noAudio: true};
+  const sm = speechMap(a.pcm, a.rate), env = envelope(a.pcm, a.rate);
+  onProg && onProg({stage: 'env', env, segs: sm.segs});
+  const keep = opt.keepPcm ? {pcm: a.pcm, rate: a.rate} : {};
+  if (!sm.segs.length) return {words: [], segs: [], dur: a.dur, env, ...keep};
+  const r = await transcribePcm(a.pcm, a.rate, onProg, sm.segs);
+  return {...r, dur: a.dur, env, ...keep};
+}
+
+export {extractPcm, speechMap, envelope};

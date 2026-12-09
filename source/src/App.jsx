@@ -10,6 +10,7 @@ import {flag, onFlags} from './ui/flags.js';
 import * as AI from './ai/index.js';
 import {runMontage} from './ai/montage.js';
 import {capsOut, tstyle, loadTitleFonts} from './ai/titles.js';
+import {decorOut, decorChecks, decorLive, drawDecor} from './ai/decor.js';
 import {sfxOut, preloadSfx, marksOut} from './ai/sfx.js';
 import {omniAvailable, cutClip, omniStyle, overlaysOut, OMNI_MAX} from './ai/omni.js';
 import {Input, Output, Conversion, BufferTarget, Mp4OutputFormat, QUALITY_HIGH, BlobSource, ALL_FORMATS, CanvasSink} from 'mediabunny';
@@ -97,6 +98,23 @@ async function audioPeaks(file, proc) {
   } catch (e) {}
 }
 
+// титры, оформление и звуки ИИ-монтажа по кускам ролика: при оформлении 2b титры рисует слой decor (caps пустой, данные в caps.decor)
+function capsDecor(ai, segs, outDur, land) {
+  const des0 = ai.design && !ai.design.off && ai.design.style && ai.design.style != 'off' ? ai.design : null;
+  const des = des0 && ai.gfxOff ? {...des0, inserts: [], title: null} : des0; // «Графика» выключена: титры в стиле остаются, вставок и заголовка нет
+  const base = ai.sfxOn === false ? [] : sfxOut(ai.sfx, segs);
+  if (!des) return {caps: ai.capStyle == 'off' ? [] : capsOut(ai.capPh, ai.words, segs), style: tstyle(ai.capStyle), sfx: base};
+  // capOwn: титры в одном из прежних стилей (поверх оформления), иначе титры рисует само оформление
+  const own = !!ai.capOwn && ai.capStyle && ai.capStyle != 'off' && !!tstyle(ai.capStyle);
+  let D = null; try { D = decorOut(des, ai, segs, outDur, land, {noCaps: ai.capStyle == 'off'}); } catch (e) { console.warn('decor', e); }
+  const caps = own ? capsOut(ai.capPh, ai.words, segs) : [];
+  // в сплите панель светлая: прежний стиль титров идёт внизу видео, ниже лица
+  // прежний стиль титров встаёт туда, где оформление ставит свои титры (не на лицо и не на вставки), сами титры оформления не рисуются
+  if (own && D) { const at = new Map(D.caps.map((c) => [c.k + ':' + c.T0.toFixed(2), c])); caps.forEach((c) => { const d = at.get(c.k + ':' + c.T0.toFixed(2)); const sp = d && d.cyS != null && (D.splits || []).some((g) => c.T0 < g.T1 && c.T1 > g.T0), cy = d ? d.cy : null; if (sp) c.top = land ? 82 : 80; else if (cy != null) c.top = Math.round(Math.max(8, Math.min(86, cy / D.FH * 100 - 3.5)) * 10) / 10; }); D = {...D, caps: []}; }
+  caps.decor = D;
+  return {caps, style: own ? tstyle(ai.capStyle) : null, sfx: ai.sfxOn === false || !D ? base : [...base, ...D.sfx].sort((a, b) => a.T - b.T)};
+}
+
 export default function App() {
   const [S, setS] = useState(EMPTY);
   const SRef = useRef(S); SRef.current = S;
@@ -122,7 +140,10 @@ export default function App() {
   const R = useMemo(() => deriveEdit(S), [S]);
   const RRef = useRef(R); RRef.current = R;
   // титры и звуки ИИ-монтажа по времени готового ролика (из слов и кусков: правки кусков их не ломают)
-  const capsR = useMemo(() => { const ai = S.ai; if (!ai) return {caps: [], style: null, sfx: [], flashes: [], ov: []}; return {caps: ai.capStyle == 'off' ? [] : capsOut(ai.capPh, ai.words, R.segs), style: tstyle(ai.capStyle), sfx: ai.sfxOn === false ? [] : sfxOut(ai.sfx, R.segs), flashes: marksOut(ai.flash, R.segs), ov: overlaysOut(ai.omni, R.segs)}; }, [S.ai, R]);
+  // шрифты оформления: раскладка меряет текст, поэтому пересчитывается после их загрузки
+  const [fontsOk, setFontsOk] = useState(false);
+  useEffect(() => { loadTitleFonts().then(() => setFontsOk(true)); }, []);
+  const capsR = useMemo(() => { const ai = S.ai; if (!ai) return {caps: [], style: null, sfx: [], flashes: [], ov: []}; return {...capsDecor(ai, R.segs, R.outDur, S.vw > S.vh), flashes: marksOut(ai.flash, R.segs), ov: overlaysOut(ai.omni, R.segs)}; }, [S.ai, R, fontsOk]);
   const capsRef = useRef(capsR); capsRef.current = capsR;
   useEffect(() => { if (capsR.sfx.length) preloadSfx(capsR.sfx.map((x) => x.id)); if (capsR.style) loadTitleFonts(); }, [capsR]);
   const toastT = useRef(0);
@@ -650,6 +671,8 @@ ${subs}
 
   // ===== ИИ-монтаж: из сырых видео готовый ролик (куски без пауз, титры, звуки) =====
   const asrCache = useRef({}), aiN = useRef(0);
+  // живые данные процесса ИИ-монтажа (для анимаций): конвейер пишет сюда настоящие данные и шлёт событие 'ai-live'
+  const aiLive = useRef({});
   async function aiMontage(opt) {
     const st0 = SRef.current; if (!st0.vids || !st0.vids.length) return;
     const aiRun = ++aiN.current, r0 = runId.current, alive = () => aiN.current == aiRun && runId.current == r0, t0 = performance.now();
@@ -659,11 +682,14 @@ ${subs}
     try { if (player.current && player.current.isPlaying()) player.current.pause(); } catch (e) {}
     try {
       const vids = st0.vids.map((x) => ({url: x.url, dur: x.dur, vw: x.vw, vh: x.vh}));
-      const res = await runMontage({vids, target: opt.target || 0, styleId: opt.style || 'auto', sfxOn: opt.sfx !== false, omni: !!opt.omni, onStage: stage, cache: asrCache.current});
+      aiLive.current = {};
+      const res = await runMontage({vids, target: opt.target || 0, styleId: opt.style || 'auto', sfxOn: opt.sfx !== false, omni: !!opt.omni, onStage: stage, cache: asrCache.current, live: aiLive.current, check: !!opt.check, critic: !!opt.critic});
+      window.__aiRes = res;
       if (!alive()) return;
       stage({fx: 'subs', t: tr('Ставлю титры и звуки', 'Adding captions and sounds'), s: '', p: 0.95});
       await loadTitleFonts();
-      update((st) => { st.scenes = res.scenes; st.scOrder = res.scenes.map((_, i) => i); st.ai = {words: res.words, capPh: res.capPh, capStyle: opt.style == 'off' ? 'off' : res.capStyle, sfx: res.sfx, flash: res.flash, sfxOn: opt.sfx !== false, omni: [], clips: res.clips.map((c) => ({v: c.v, i0: c.i0, i1: c.i1, why: c.why})), title: res.title, opt}; });
+      // v: 2 — формат этапа 2а: звуки и вспышки пусты (их поставит следующий этап по событиям), лица по кускам, план и вырезки для показа
+      update((st) => { st.scenes = res.scenes; st.scOrder = res.scenes.map((_, i) => i); st.ai = {v: 2, words: res.words, capPh: res.capPh, capStyle: opt.style == 'off' ? 'off' : res.capStyle, sfx: [], flash: [], sfxOn: opt.sfx !== false, omni: [], clips: res.clips.map((c) => ({v: c.v, i0: c.i0, i1: c.i1, why: c.why, beat: c.beat, score: c.score, drop: c.drop})), faces: res.faces, plan: res.plan, removed: res.removed, check: res.check, title: res.title, design: res.design ? {...res.design, style: opt.dstyle && opt.dstyle != 'auto' ? opt.dstyle : res.design.style} : null, gfxOff: opt.gfx === false, checks: res.checks || [], opt}; });
       setBusy(null); setTimeout(save, 300);
       const L = res.scenes.reduce((a, p) => a + p.e - p.s, 0);
       toast(tr('Готово: ', 'Done: ') + res.clips.length + tr(' фраз, ', ' clips, ') + L.toFixed(0) + tr(' с', ' s'), true, 4000);
@@ -696,7 +722,15 @@ ${subs}
   // ===== экспорт =====
   const comp = (st) => (st.vw > st.vh ? {width: 1920, height: 1080} : {width: 1080, height: 1920});
   // титры и звуки для сборки MP4 (по кускам именно этой сборки)
-  const aiProps = (st, segs) => { const ai = st.ai; if (!ai) return {}; return {caps: ai.capStyle == 'off' ? [] : capsOut(ai.capPh, ai.words, segs), capStyle: ai.capStyle, sfx: ai.sfxOn === false ? [] : sfxOut(ai.sfx, segs), flashes: marksOut(ai.flash, segs), overlays: overlaysOut(ai.omni, segs)}; };
+  const aiProps = (st, segs) => { const ai = st.ai; if (!ai) return {}; const od = segs.reduce((a, g) => a + g.e - g.s, 0), c = capsDecor(ai, segs, od, st.vw > st.vh); return {caps: c.caps, decor: c.caps.decor || null, capStyle: c.style ? ai.capStyle : null, sfx: c.sfx, flashes: marksOut(ai.flash, segs), overlays: overlaysOut(ai.omni, segs)}; };
+  // удалить вставку оформления i (по номеру в ai.design.inserts) и правка текста фразы титров (номер фразы по порядку в ролике)
+  // проверки оформления кодом для текущего состояния (после смены стиля или удаления вставки): [{name, ok, note}]
+  function aiChecks() { const D = capsRef.current && capsRef.current.caps && capsRef.current.caps.decor; return D ? decorChecks(D, RRef.current ? RRef.current.segs : []) : []; }
+  function delInsert(i) { update((st) => { const d = st.ai && st.ai.design; if (!d || !d.inserts || !d.inserts[i]) return; st.ai = {...st.ai, design: {...d, inserts: d.inserts.map((x, j) => (j == i ? {...x, del: true} : x))}}; }); setTimeout(save, 300); }
+  function capEdit(i, text) { update((st) => { const ai = st.ai; if (!ai) return; const C = capsOut(ai.capPh, ai.words, RRef.current.segs), c = C[i]; if (!c || c.k == null || c.k < 0) return; const P = ai.capPh[c.k];
+      const idx = []; for (let j = P.i0; j <= P.i1; j++) if (!(P.fix && P.fix[j] === '')) idx.push(j); const tok = String(text || '').trim().split(/\s+/).filter(Boolean); if (!idx.length || !tok.length) return;
+      const fix = {...(P.fix || {})}; idx.forEach((j, q) => { fix[j] = q < tok.length ? (q == idx.length - 1 ? tok.slice(q).join(' ') : tok[q]) : ''; });
+      st.ai = {...ai, capPh: ai.capPh.map((x, k) => (k == c.k ? {...x, fix, edited: true} : x))}; }); setTimeout(save, 300); }
   async function exportMp4(part, label) {
     try {
       const st = SRef.current;
@@ -705,13 +739,16 @@ ${subs}
       const P = part || RRef.current, tag = label ? label + ': ' : '';
       setBusy({k: 'export', t: tag + tr('Собираю MP4', 'Building MP4'), s: tr('Не выключайте экран', 'Keep the screen on'), p: 0});
       const scale = q == 1080 ? 1 : 720 / 1080;
+      // звук ИИ-монтажа сводится заранее (фейды 25 мс на каждой склейке, без щелчков); не вышло: звук из видео, как раньше
+      let mixUrl = null;
+      if (st.ai && P.segs && P.segs.length) { try { setBusy({k: 'export', t: tag + tr('Свожу звук', 'Mixing audio'), s: '', p: 0}); const {mixForExport} = await import('./ai/mix.js'); mixUrl = URL.createObjectURL(await mixForExport(P.segs, (st.vids || []).map((x) => x.url))); } catch (e) { console.warn('mix', e); } }
       const res = await renderMediaOnWeb({
         composition: {id: 'montage', component: Montage, durationInFrames: Math.max(1, Math.round(P.outDur * FPS)), fps: FPS, ...comp(st)},
-        inputProps: {src: st.src, srcs: (st.vids || []).map((x) => x.url), segs: P.segs, inserts: [], chunks: P.chunks, subStyle: st.subStyle, subPos: st.subPos, subSize: st.subSize, jumpZoom: true, outDur: P.outDur, theme: st.theme, overlay: part ? null : st.overlay, soundUrl: part ? null : st.soundUrl, ...aiProps(st, P.segs)},
+        inputProps: {src: st.src, srcs: (st.vids || []).map((x) => x.url), segs: P.segs, inserts: [], chunks: P.chunks, subStyle: st.subStyle, subPos: st.subPos, subSize: st.subSize, jumpZoom: true, outDur: P.outDur, theme: st.theme, overlay: part ? null : st.overlay, soundUrl: part ? null : st.soundUrl, mixUrl, ...aiProps(st, P.segs)},
         container: 'mp4', videoCodec: 'h264', scale, videoBitrate: 'high',
         onProgress: (p) => setBusy({k: 'export', t: tag + tr('Собираю MP4', 'Building MP4'), s: Math.round(p.progress * 100) + '% · ' + tr('не выключайте экран', 'keep the screen on'), p: p.progress}),
       });
-      const blob = await res.getBlob();
+      const blob = await res.getBlob(); if (mixUrl) URL.revokeObjectURL(mixUrl);
       setBusy(null);
       const name = (label ? label.replace(/[^a-zA-Zа-яА-Я0-9]+/g, '_') + '_' : 'montazh_') + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '') + '.mp4';
       window.__lastExport = {size: blob.size, name}; window.__lastBlob = blob;
@@ -739,13 +776,13 @@ ${subs}
   }
 
 
-  useEffect(() => { window.__ai = {...AI, cutClip, omniStyle}; window.__app = {aiMontage, aiSet, capsRef, S, R, T, proxies, fastU, delPiece, smartCut, run, seek, exportMp4, fx: fxE, proc, setBusy, afterGraphics, inject: (o) => update((s) => Object.assign(s, o), false)}; });
+  useEffect(() => { window.__ai = {...AI, cutClip, omniStyle}; window.__decor = {decorOut, decorChecks, decorLive, drawDecor}; window.__app = {aiMontage, aiSet, delInsert, aiChecks, capEdit, aiLive, player, capsRef, S, R, T, proxies, fastU, delPiece, smartCut, run, seek, exportMp4, fx: fxE, proc, setBusy, afterGraphics, inject: (o) => update((s) => Object.assign(s, o), false)}; });
   const view = preview ? preview.r : R;
   const C = comp(S);
   const durF = Math.max(1, Math.round(view.outDur * FPS));
   const inputProps = {h5: flag('h5'), src: playUrl(S.src, 0), srcs: (S.vids || []).map((x, v) => playUrl(x.url, v)), segs: view.segs, inserts: [], chunks: view.chunks, subStyle: S.subStyle, subPos: S.subPos, subSize: S.subSize, jumpZoom: true, outDur: view.outDur, theme: S.theme, overlay: preview ? null : S.overlay, soundUrl: preview ? null : S.soundUrl};
   const activePhrase = () => { if (preview) return null; const src = mapSrc(R.segs || [], T); const ph = R.phrSegs || []; let a = ph.length ? ph[0].id : null; ph.forEach((x) => { if (x.o <= T + 0.05) a = x.id; }); return a; };
-  const ctx = {minimal: MINIMAL, aiMontage, aiSet, capsRef, live, Tref, fastP, redo, smartCut, ungroupAt, moveUnit, unitOf, cutHere: () => { const T0 = Tref.current, sc = SRef.current.scenes || []; let o = 0, jk = -1, bd = 1e9; sc.forEach((x, k) => { o += x.e - x.s; if (k < sc.length - 1 && Math.abs(o - T0) < bd) { bd = Math.abs(o - T0); jk = k; } });
+  const ctx = {minimal: MINIMAL, aiMontage, aiSet, delInsert, aiChecks, capEdit, aiLive, capsRef, live, Tref, fastP, redo, smartCut, ungroupAt, moveUnit, unitOf, cutHere: () => { const T0 = Tref.current, sc = SRef.current.scenes || []; let o = 0, jk = -1, bd = 1e9; sc.forEach((x, k) => { o += x.e - x.s; if (k < sc.length - 1 && Math.abs(o - T0) < bd) { bd = Math.abs(o - T0); jk = k; } });
     // у стыка двух кусков одной сцены два нажатия склеивают, иначе режут
     if (jk >= 0 && bd < 0.5 && sc[jk].g && sc[jk].g == sc[jk + 1].g) { ungroupAt(jk); return; }
     if (jk >= 0 && bd < 0.5 && (joinable(sc[jk], sc[jk + 1]) || prefOf('joinAny', false))) { joinAt(jk); return; }

@@ -2,6 +2,7 @@
 // Время исходника в секундах.
 export const COLORS = ['#FF7A1A', '#3D8BFF', '#8B6CFF', '#FF4FA3', '#C6FF3D', '#FFB23D'];
 const PAD = 0.08, GAP = 0.6, PAUSE = 0.45;
+import {fixZoom} from './ai/zoom.js';
 
 // фразы из слов: новая после паузы больше 0,6 с или после . ! ? …
 export function buildPhrases(words) {
@@ -48,7 +49,9 @@ function subtract(r, hs) {
 // ролик из списка кусков исходника (в их порядке)
 export function buildRanges(S, ranges) {
   const hs = holes(S), segs = []; let o = 0;
-  ranges.forEach((r) => { const v = r.v || 0; (v ? [[r.s, r.e]] : subtract(r, hs)).forEach(([s, e]) => { const L = segs[segs.length - 1]; if (L && (L.v || 0) == v && Math.abs(L.e - s) < 0.002) L.e = e; else segs.push(v ? {s, e, v} : {s, e}); }); });
+  // zl/fb: уровень зума и рамка лица куска ИИ-монтажа (куски с разным уровнем не сливаются)
+  ranges.forEach((r) => { const v = r.v || 0, zx = r.zl ? {zl: r.zl, ...(r.fb ? {fb: r.fb} : {}), ...(r.lm ? {lm: r.lm} : {})} : null; (v ? [[r.s, r.e]] : subtract(r, hs)).forEach(([s, e]) => { const L = segs[segs.length - 1]; if (L && (L.v || 0) == v && Math.abs(L.e - s) < 0.002 && L.zl == (zx && zx.zl)) L.e = e; else segs.push({s, e, ...(v ? {v} : {}), ...(zx || {})}); }); });
+  if (segs.some((g) => g.zl)) segs.splice(0, segs.length, ...fixZoom(segs, S.vw > S.vh));
   segs.forEach((g) => { g.o = o; o += g.e - g.s; });
   const mapOut = (t, v = 0) => { for (const g of segs) if ((g.v || 0) == v && t >= g.s - 0.001 && t <= g.e + 0.001) return g.o + Math.max(0, t - g.s); return null; };
   const words = [];
@@ -65,7 +68,7 @@ export function buildRanges(S, ranges) {
 export function baseRanges(S) {
   const sc = S.scenes || [];
   // простой режим: куски по порядку, из любого из загруженных видео
-  if (S.vids && S.vids.length) return sc.length ? sc.map((p) => ({s: p.s, e: p.e, v: p.v || 0})) : [{s: 0, e: S.dur}];
+  if (S.vids && S.vids.length) return sc.length ? sc.map((p) => ({s: p.s, e: p.e, v: p.v || 0, ...(p.zl ? {zl: p.zl, fb: p.fb, lm: p.lm} : {})})) : [{s: 0, e: S.dur}];
   if (sc.length > 1 && S.scOrder) { const dr = new Set(S.scDrop || []); return S.scOrder.filter((i) => sc[i] && !dr.has(i)).map((i) => ({s: sc[i].s, e: sc[i].e})); }
   return [{s: 0, e: S.dur}];
 }

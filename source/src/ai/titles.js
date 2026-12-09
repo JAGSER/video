@@ -1,6 +1,7 @@
 // Титры по словам. Один и тот же слой рисует их и в плеере, и при сборке MP4: всё считается от времени ролика,
 // поэтому кадр всегда одинаковый, листаешь ли пальцем, смотришь или сохраняешь.
 import './titles.css';
+import {decorLayer} from './decor.js';
 
 // Отобранные стили из проекта «Субтитры для вертикали» (те же классы и цвета)
 export const TSTYLES = [
@@ -19,7 +20,8 @@ export const tstyle = (id) => TSTYLES.find((s) => s.id == id) || null;
 
 // шрифты лежат рядом со сборкой; при первом вызове подключаются и дожидаются загрузки
 const FONTS = [['TMont', 'mont-900', '900', 'normal'], ['TOnest', 'onest-800', '800', 'normal'], ['TGolos', 'golos-700', '700', 'normal'], ['TGolos', 'golos-500', '500', 'normal'],
-  ['TInterT', 'intert-800', '800', 'normal'], ['TPlayf', 'playf-500i', '500', 'italic'], ['TFira', 'firaxc-800', '800', 'normal']];
+  ['TInterT', 'intert-800', '800', 'normal'], ['TPlayf', 'playf-500i', '500', 'italic'], ['TFira', 'firaxc-800', '800', 'normal'],
+  ['TOnest', 'onest-600', '600', 'normal'], ['TOnest', 'onest-500', '500', 'normal'], ['TMarck', 'marck-400', '400', 'normal']];
 const RANGES = {cyrillic: 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116', latin: 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD'};
 let fontsP = null;
 export function loadTitleFonts() {
@@ -40,6 +42,8 @@ export function capIndexAt(caps, T) { for (let i = 0; i < caps.length; i++) { if
 // слой титров внутри host (host должен быть позиционирован: absolute/relative)
 export function capLayer(host) {
   const el = document.createElement('div'); el.className = 'ttl'; host.appendChild(el);
+  // оформление 2b (canvas): данные приходят свойством массива титров caps.decor
+  const dl = decorLayer(host);
   let caps = [], sty = null, cur = -1, sub = null, ws = [], key = '', flashes = [];
   const fl = document.createElement('div'); fl.className = 'flash'; fl.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%" style="position:absolute;inset:0;width:100%;height:100%"><defs><radialGradient id="ttlfl" cx="50" cy="46" r="62" gradientUnits="userSpaceOnUse" gradientTransform="translate(50 46) scale(1 0.62) translate(-50 -46)"><stop offset="0" stop-color="#fff"/><stop offset="0.25" stop-color="#fff" stop-opacity=".92"/><stop offset="0.55" stop-color="#e1ecff" stop-opacity=".5"/><stop offset="1" stop-color="#bed2ff" stop-opacity="0"/></radialGradient></defs><rect width="100" height="100" fill="url(#ttlfl)"/></svg>';
   function build(i) {
@@ -69,6 +73,7 @@ export function capLayer(host) {
     if (m > max) sub.style.setProperty('--fit', (max / m * 0.98).toFixed(3));
   }
   function at(T) {
+    dl.at(T);
     let fo = 0; for (const f of flashes) { const d = T - f; if (d > -0.12 && d < 0.4) fo = Math.max(fo, d < 0 ? (d + 0.12) / 0.12 : Math.pow(1 - d / 0.4, 1.6)); }
     fl.style.opacity = fo ? (0.92 * fo).toFixed(3) : '0';
     const i = capIndexAt(caps, T);
@@ -94,10 +99,10 @@ export function capLayer(host) {
   }
   return {
     el,
-    set(c, s, fx) { flashes = (fx && fx.flashes) || []; const nk = (s && s.id) + ':' + (c ? c.length : 0) + ':' + (c && c[0] ? c[0].T0 + ':' + c[c.length - 1].T1 : '') + ':' + (c ? c.map((x) => x.top + x.words.length).join(',') : ''); caps = c || []; sty = s || null; if (nk !== key) { key = nk; cur = -2; } },
+    set(c, s, fx) { dl.set(c && c.decor); flashes = (fx && fx.flashes) || []; const nk = (s && s.id) + ':' + (c ? c.length : 0) + ':' + (c && c[0] ? c[0].T0 + ':' + c[c.length - 1].T1 : '') + ':' + (c ? c.map((x) => x.top + x.words.length).join(',') : ''); caps = c || []; sty = s || null; if (nk !== key) { key = nk; cur = -2; } },
     at,
-    refit() { fit(); },
-    destroy() { el.remove(); },
+    refit() { fit(); dl.refit(); },
+    destroy() { el.remove(); dl.destroy(); },
   };
 }
 
@@ -117,7 +122,7 @@ export function capsOut(ph, words, scenes) {
     }
     if (!list.length) continue;
     list.sort((a, b) => a.T0 - b.T0);
-    out.push({T0: list[0].T0, T1: list[list.length - 1].T1, top: P.top, pill: P.pill, words: list});
+    out.push({T0: list[0].T0, T1: list[list.length - 1].T1, top: P.top, pill: P.pill, words: list, k: ph.indexOf(P)});
   }
   out.sort((a, b) => a.T0 - b.T0);
   // фразы не наезжают друг на друга

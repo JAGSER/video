@@ -6,10 +6,12 @@ import {Montage} from '../Montage.jsx';
 import NativePlayer from './NativePlayer.jsx';
 import {drawFx} from './fxlib.js';
 import {drawFx as drawDemo, setAcc} from './fxdemo.js';
+import {mountAiViz} from './aiviz.js';
 import {tr, setLang, lang, setPrefs as setPrefsMem, getPref} from './i18n.js';
 import './studio.css';
 import {flag, setFlag, onFlags, FLAG_LIST} from './flags.js';
-import {capLayer, TSTYLES, loadTitleFonts} from '../ai/titles.js';
+import {capLayer, TSTYLES, loadTitleFonts, capsOut} from '../ai/titles.js';
+import {DSTYLES, decorLive} from '../ai/decor.js';
 import {sfxTicker, unlockSfx} from '../ai/sfx.js';
 
 const FXLEN = 2.4 * 1.55 * 1000;
@@ -284,15 +286,17 @@ function SceneStrip({ctx, pc}) {
 }
 
 // ===== экран анимаций событий из прежнего интерфейса («10 функций»): появляется на событие и на время экспорта =====
-function FxStage({ctx, onActive}) {
+// proc: режим правой колонки ПК — только процессы (ИИ-монтаж, экспорт), без анимаций событий и без своей подписи
+function FxStage({ctx, onActive, proc}) {
   const ref = useRef(null), st = useRef({t0: 0}), [on, setOn] = useState(false), tm = useRef(0);
-  const exporting = ctx.busy && (ctx.busy.k == 'export' || ctx.busy.k == 'ai');
+  // ИИ-монтаж показывает AiViz (настоящие данные конвейера); здесь только экспорт и события
+  const exporting = ctx.busy && ctx.busy.k == 'export';
   // экран отъезжает (0,45 с), идёт анимация, потом видео возвращается на весь экран
   // длина = пока идёт само действие, без паузы в конце (время сцен в долях её шкалы)
   const END = {load: 1.45, dup: 0.8, undo: 0.62, cmd: 1.05};
-  useEffect(() => { if (!ctx.fx || !END[ctx.fx.name]) return; st.current.t0 = performance.now() + (ctx.fx.name == 'load' ? 0 : 450); st.current.end = END[ctx.fx.name]; setOn(true); clearTimeout(tm.current); tm.current = setTimeout(() => setOn(false), (ctx.fx.name == 'load' ? 0 : 450) + END[ctx.fx.name] * 1.55 * 1000); return () => clearTimeout(tm.current); }, [ctx.fx && ctx.fx.key]);
+  useEffect(() => { if (proc || !ctx.fx || !END[ctx.fx.name]) return; st.current.t0 = performance.now() + (ctx.fx.name == 'load' ? 0 : 450); st.current.end = END[ctx.fx.name]; setOn(true); clearTimeout(tm.current); tm.current = setTimeout(() => setOn(false), (ctx.fx.name == 'load' ? 0 : 450) + END[ctx.fx.name] * 1.55 * 1000); return () => clearTimeout(tm.current); }, [ctx.fx && ctx.fx.key]);
   const active = on || exporting;
-  useEffect(() => { onActive(active); if (active && st.current.kick) st.current.kick(); }, [active]);
+  useEffect(() => { onActive && onActive(active); if (active && st.current.kick) st.current.kick(); }, [active]);
   st.current.fx = ctx.fx; st.current.busy = ctx.busy; st.current.mode = exporting ? (ctx.busy.k == 'ai' ? 'ai' : 'export') : on ? 'ev' : null;
   if (exporting && ctx.busy.k == 'export' && !st.current.ximgs) st.current.ximgs = ctx.exportImgs ? ctx.exportImgs() : []; if (!exporting) st.current.ximgs = null;
   st.current.xframe = ctx.exportFrame;
@@ -312,7 +316,7 @@ function FxStage({ctx, onActive}) {
   }, []);
   return <div className={'st-stage' + (active ? ' on' : '')} style={active ? null : {display: 'none'}} onClick={() => { if (on) { clearTimeout(tm.current); setOn(false); } }}>
     <canvas ref={ref}/>
-    {exporting ? <div className="st-fxcap"><b>{ctx.busy.t}</b><span>{ctx.busy.s}{ctx.busy.k == 'ai' ? ' · ' + Math.round((ctx.busy.p || 0) * 100) + '%' : ''}</span></div> : null}
+    {exporting && !proc ? <div className="st-fxcap"><b>{ctx.busy.t}</b><span>{ctx.busy.s}{ctx.busy.k == 'ai' ? ' · ' + Math.round((ctx.busy.p || 0) * 100) + '%' : ''}</span></div> : null}
   </div>;
 }
 
@@ -483,7 +487,10 @@ function MinStrip({ctx, sel, setSel, leaving, onPull, onFocus, collapseRef, zoom
 // титры поверх плеера: двигаются по времени плеера (и при листании пальцем), звуки звучат при проигрывании
 function CapLayer({ctx}) {
   const ref = useRef(null), L = useRef(null), tick = useRef(null);
-  useEffect(() => { L.current = capLayer(ref.current); tick.current = sfxTicker(); loadTitleFonts().then(() => { if (L.current) { L.current.refit(); L.current.at(ctx.Tref.current); } }); return () => { L.current && L.current.destroy(); L.current = null; }; }, []);
+  useEffect(() => { L.current = capLayer(ref.current); tick.current = sfxTicker(); loadTitleFonts().then(() => { if (L.current) { L.current.refit(); L.current.at(ctx.Tref.current); } });
+    // размер плеера поменялся (окно ПК, появилась правая колонка): титры заново вписываются в кадр
+    const ro = new ResizeObserver(() => { if (L.current) L.current.refit(); }); ro.observe(ref.current);
+    return () => { ro.disconnect(); L.current && L.current.destroy(); L.current = null; }; }, []);
   useEffect(() => { const c = ctx.capsRef.current; if (L.current) { L.current.set(c.caps, c.style, {flashes: c.flashes}); L.current.at(ctx.Tref.current); } });
   useEffect(() => { let p = null, h = null; const hook = () => { const np = ctx.player.current; if (np === p) return; if (p && h) p.removeEventListener('frameupdate', h); p = np; if (!p) return;
       h = (e) => { const T = e.detail.frame / ctx.FPS, c = ctx.capsRef.current; if (L.current) L.current.at(T); if (c.sfx.length && tick.current) tick.current(c.sfx, T, p.isPlaying()); }; p.addEventListener('frameupdate', h); };
@@ -492,11 +499,13 @@ function CapLayer({ctx}) {
   return <div ref={ref} style={{position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2}}/>;
 }
 
-function PlayerBox({ctx, maxH, bare, sel, onHide, swipeRef, onCollapse}) {
+// noMic: ПК-раскладка, микрофон живёт в строке под видео; onPlaying: сообщить наружу, играет ли (без своего таймера)
+// under/reserve: строка под видео (ПК) и сколько места под неё оставить, чтобы видео вписывалось вместе с ней
+function PlayerBox({ctx, maxH, bare, sel, onHide, swipeRef, onCollapse, noMic, onPlaying, under, reserve = 0}) {
   const [playing, setPlaying] = useState(false), tapT = useRef(0), tapTm = useRef(0);
   // играет или нет: спрашиваем сам плеер (события при повторе по кругу теряются)
   useEffect(() => { const id = setInterval(() => { const p = ctx.player.current; setPlaying(!!(p && p.isPlaying())); }, 150); return () => clearInterval(id); }, []);
-  useEffect(() => { if (playing && ctx.rec && ctx.micStop) ctx.micStop(); }, [playing]);
+  useEffect(() => { if (playing && ctx.rec && ctx.micStop) ctx.micStop(); onPlaying && onPlaying(playing); }, [playing]);
   const toggle = () => { const p = ctx.player.current; if (!p) return; if (p.isPlaying()) p.pause(); else p.play(); };
   // свайп по видео: вправо вперёд, влево назад, от текущего места; нажатие без сдвига = пауза/пуск
   const swipe = (e) => {
@@ -542,25 +551,29 @@ function PlayerBox({ctx, maxH, bare, sel, onHide, swipeRef, onCollapse}) {
     window.addEventListener('pointermove', mv, {passive: false}); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up); };
   const {S} = ctx, box = useRef(null), [sz, setSz] = useState({w: 0, h: 0});
   const ar = ctx.comp.width / ctx.comp.height;
-  useLayoutEffect(() => { const el = box.current; if (!el) return; const ro = new ResizeObserver(() => { const r = {width: el.clientWidth, height: el.clientHeight}; let w = r.width, h = w / ar; if (h > r.height) { h = r.height; w = h * ar; } setSz({w, h}); }); ro.observe(el); return () => ro.disconnect(); }, [ar]);
+  useLayoutEffect(() => { const el = box.current; if (!el) return; const ro = new ResizeObserver(() => {
+      // вертикальное видео на широком экране: строка управления встаёт сбоку от плеера, видео берёт всю высоту
+      if (reserve && ar < 1) { const H0 = el.clientHeight, w0 = H0 * ar; if (w0 <= el.clientWidth && (el.clientWidth - w0) / 2 >= 84) { setSz({w: w0, h: H0, side: true, bx: (el.clientWidth + w0) / 2 + 14}); return; } }
+      const r = {width: el.clientWidth, height: Math.max(40, el.clientHeight - reserve)}; let w = r.width, h = w / ar; if (h > r.height) { h = r.height; w = h * ar; } setSz({w, h}); }); ro.observe(el); return () => ro.disconnect(); }, [ar, reserve]);
   return <div className="st-pbox" ref={box} style={maxH ? {height: maxH} : null}>
     {S.src ? <div className="st-player" style={{width: sz.w, height: sz.h}}>
       {flag('native') && bare ? <NativePlayer key={'n:' + ar} ref={ctx.player} segs={ctx.inputProps.segs} srcs={(ctx.S.vids && ctx.S.vids.length ? ctx.S.vids : [{}]).map((x, v) => v && ctx.inputProps.srcs && ctx.inputProps.srcs[v] ? ctx.inputProps.srcs[v] : (v ? ctx.inputProps.srcs[v] : ctx.inputProps.src))} fps={ctx.FPS} outDur={ctx.R.outDur} overlays={ctx.capsRef.current.ov}/> :
       <Player key={ar + ':' + (ctx.preview ? ctx.preview.label : 'main')} ref={ctx.player} component={Montage} inputProps={ctx.inputProps} durationInFrames={ctx.durF} fps={ctx.FPS} compositionWidth={ctx.comp.width} compositionHeight={ctx.comp.height} style={{width: '100%', height: '100%'}} controls={!bare} acknowledgeRemotionLicense clickToPlay={!bare} loop={!!bare}/>}
       {bare ? <CapLayer ctx={ctx}/> : null}
-      {bare ? <div className="st-tap" onPointerDown={swipe}>{!playing && ctx.micMin && flag('mic') ? <div className={'st-talk' + (mdrag ? ' drag' : '')} style={{transform: `translate(${mpos.x}px, ${mpos.y}px)`}} onPointerDown={micDown} onClick={(e) => e.stopPropagation()}>
+      {bare ? <div className="st-tap" onPointerDown={swipe}>{!playing && !noMic && ctx.micMin && flag('mic') ? <div className={'st-talk' + (mdrag ? ' drag' : '')} style={{transform: `translate(${mpos.x}px, ${mpos.y}px)`}} onPointerDown={micDown} onClick={(e) => e.stopPropagation()}>
         <button aria-label="Микрофон" title="Сказать боту" style={{position: 'relative', width: 48, height: 48, borderRadius: '50%', border: 0, padding: 0, background: 'var(--acc)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer'}}>
           <span className="st-ring" style={{position: 'absolute', inset: 0, borderRadius: '50%', border: '2px solid var(--acc)'}}/>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0B0B0F" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
         </button></div> : null}
-        {!playing && ctx.micMin && flag('mic') && flag('x10') ? Array.from({length: 9}, (_, i) => <div key={'mx' + i} className="st-talk" style={{transform: `translate(${mpos.x + (i % 3 - 1) * 60}px, ${mpos.y + (Math.floor(i / 3) - 1) * 60 + 0.5}px)`, pointerEvents: 'none', opacity: 0.6}}>
+        {!playing && !noMic && ctx.micMin && flag('mic') && flag('x10') ? Array.from({length: 9}, (_, i) => <div key={'mx' + i} className="st-talk" style={{transform: `translate(${mpos.x + (i % 3 - 1) * 60}px, ${mpos.y + (Math.floor(i / 3) - 1) * 60 + 0.5}px)`, pointerEvents: 'none', opacity: 0.6}}>
           <button style={{position: 'relative', width: 48, height: 48, borderRadius: '50%', border: 0, padding: 0, background: 'var(--acc)', display: 'flex', alignItems: 'center', justifyContent: 'center'}}>
             <span className="st-ring" style={{position: 'absolute', inset: 0, borderRadius: '50%', border: '2px solid var(--acc)'}}/>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0B0B0F" strokeWidth="2" strokeLinecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
           </button></div>) : null}</div> : null}
       {ctx.preview ? <div className="st-prev">Просмотр: {ctx.preview.label}<button onClick={() => ctx.setPreview(null)}>✕ К монтажу</button></div> : null}
-    </div> : <div className="st-drop" onClick={() => ctx.fileRef.current && ctx.fileRef.current.click()}>
-      <svg className="ar" width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M12 6v10M7 12l5 5 5-5"/></svg>{ctx.isPc ? <><b>{tr('Перетащи видео сюда', 'Drop a video here')}</b><span>{tr('или нажми, чтобы выбрать файл', 'or click to choose a file')}</span></> : <b>{tr('Нажми, чтобы выбрать файл', 'Tap to choose a file')}</b>}
+    </div> : null}
+    {S.src ? (sz.side && under ? <div className="st-under side" style={{left: sz.bx}}>{under}</div> : under) : <div className="st-drop" onClick={() => ctx.fileRef.current && ctx.fileRef.current.click()}>
+      <svg className="ar" width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M12 6v10M7 12l5 5 5-5"/></svg>{ctx.isPc || ctx.wide ? <><b>{tr('Перетащи видео сюда', 'Drop a video here')}</b><span>{tr('или нажми, чтобы выбрать файл', 'or click to choose a file')}</span></> : <b>{tr('Нажми, чтобы выбрать файл', 'Tap to choose a file')}</b>}
     </div>}
   </div>;
 }
@@ -568,31 +581,210 @@ function PlayerBox({ctx, maxH, bare, sel, onHide, swipeRef, onCollapse}) {
 // ===== ИИ-монтаж: одна панель, всё самое нужное =====
 const LENS = [[0, 'Авто', 'Auto'], [15, '15 с', '15 s'], [30, '30 с', '30 s'], [60, '60 с', '60 s'], [90, '90 с', '90 s']];
 const FONT_OF = {blog: "'TFira'", kara: "'TMont'", hormozi: "'TMont'", plate: "'TInterT'", podcast: "'TOnest'", marker: "'TGolos'", mix: "'TInterT'", cinema: "'TPlayf'", punch: "'TFira'", minimal: "'TGolos'"};
-function AiSheet({ctx, onClose}) {
+// inline: блок в левой колонке ПК (без закрытия); иначе нижняя шторка телефона. off: видео нет, блок приглушён
+function AiSheet({ctx, onClose, inline, off}) {
   const S = ctx.S, ai = S.ai;
-  const [o, setO] = useState(() => ({target: 0, style: 'auto', sfx: true, omni: false, ...LSget('ai_opt', {})}));
-  const set = (x) => { const n = {...o, ...x}; setO(n); LSset('ai_opt', n); };
+  const [o, setO] = useState(() => ({target: 0, caps: true, gfx: true, sfx: true, dstyle: 'auto', ...LSget('ai_opt', {})}));
+  const set = (x) => { const n = {...o, ...x, omni: !!(LSget('ai_opt', {}) || {}).omni}; setO(n); LSset('ai_opt', n); }; // omni включается в блоке «Стилизация сцен»
   useEffect(() => { loadTitleFonts(); }, []);
-  const site = /duetplay\.app$/.test(location.hostname);
-  const curStyle = ai ? ai.capStyle : o.style;
-  const pickStyle = (id) => { set({style: id}); if (ai) ctx.aiSet({capStyle: id == 'auto' ? (ai.capStyle || 'kara') : id}); };
+  // на телефоне после монтажа в шторке три вкладки: настройки, оформление, фразы
+  const [tab, setTab] = useState('set');
+  // после монтажа выключатели сразу меняют готовый ролик (и запоминаются для следующего запуска)
+  const des = ai && ai.design;
+  const capsOn = ai ? ai.capStyle != 'off' : o.caps !== false, gfxOn = ai && des ? !ai.gfxOff : o.gfx !== false, sfxOn = ai ? ai.sfxOn !== false : o.sfx !== false;
+  const dst = o.dstyle || 'auto';
+  const tCaps = () => { set({caps: !capsOn}); if (ai) ctx.aiSet(capsToggle(ai)); };
+  const tGfx = () => { set({gfx: !gfxOn}); if (ai && des) ctx.aiSet({gfxOff: gfxOn}); };
+  const tSfx = () => { set({sfx: !sfxOn}); if (ai) ctx.aiSet({sfxOn: !sfxOn}); };
+  const pick = (id) => { set({dstyle: id}); if (ai && des && id != 'auto') ctx.aiSet({design: {...des, style: id}}); };
   const nV = (S.vids || []).length;
-  return <div className="st-set st-aiset" onPointerDown={(e) => e.stopPropagation()}>
-    <div className="st-aihead"><b>{tr('ИИ-монтаж', 'AI edit')}</b><button className="st-x" onClick={onClose}>✕</button></div>
-    <div className="st-aitxt">{nV > 1 ? tr('Из ' + nV + ' видео: ', 'From ' + nV + ' videos: ') : ''}{tr('лучшие фразы без пауз, титры, звуки. Лицо титры не закрывают.', 'best phrases, no pauses, captions, sounds. Captions keep off faces.')}</div>
+  const tabs = !inline && ai ? <div className="st-rtabs sh">{[['set', tr('Настройки', 'Settings')], ['dz', tr('Оформление', 'Design')], ['phr', tr('Фразы', 'Phrases')]].map(([k, l]) => <button key={k} className={tab == k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div> : null;
+  return <div className={'st-set st-aiset' + (inline ? ' in' : ' sheet') + (off ? ' off' : '') + (tabs && tab != 'set' ? ' tabbed' : '')} onPointerDown={(e) => e.stopPropagation()}>
+    {inline ? null : <i className="st-grab" aria-hidden="true"/>}
+    <div className="st-aihead"><b>{tr('ИИ-монтаж', 'AI edit')}</b>{inline ? null : <button className="st-x" onClick={onClose} aria-label={tr('Закрыть', 'Close')}>✕</button>}</div>
+    {tabs}
+    {tabs && tab == 'dz' ? <DecorPanel ctx={ctx}/> : tabs && tab == 'phr' ? <PhraseList ctx={ctx} bare/> : <>
+    <div className="st-aitxt">{off ? tr('Добавь видео, и ИИ соберёт из него ролик: лучшие фразы без пауз, титры, графика, звуки.', 'Add a video and AI will make a clip: best phrases, captions, graphics, sounds.') : <>{nV > 1 ? tr('Из ' + nV + ' видео: ', 'From ' + nV + ' videos: ') : ''}{tr('лучшие фразы без пауз, титры, графика, звуки. Лицо не закрывается.', 'best phrases, captions, graphics, sounds. Faces stay clear.')}</>}</div>
     <span>{tr('Длина ролика', 'Length')}</span>
     <div className="st-view sm">{LENS.map(([v, r, e]) => <button key={v} className={o.target == v ? 'on' : ''} onClick={() => set({target: v})}>{tr(r, e)}</button>)}</div>
-    <span>{tr('Титры', 'Captions')}</span>
-    <div className="st-aistyles">
-      {!ai ? <button className={'st-sw' + (curStyle == 'auto' ? ' on' : '')} onClick={() => pickStyle('auto')}>{tr('Сам выберет', 'Auto')}</button> : null}
-      {TSTYLES.map((x) => <button key={x.id} className={'st-sw' + (curStyle == x.id ? ' on' : '')} style={{fontFamily: FONT_OF[x.id] + ',Inter,sans-serif', fontStyle: x.id == 'cinema' ? 'italic' : 'normal'}} onClick={() => pickStyle(x.id)}>{x.n}</button>)}
-      <button className={'st-sw' + (curStyle == 'off' ? ' on' : '')} onClick={() => pickStyle('off')}>{tr('Без титров', 'None')}</button>
+    <span>{tr('Что добавить', 'Add')}</span>
+    <div className="st-dzsw">
+      <button className={'st-sw' + (capsOn ? ' on' : '')} onClick={tCaps}>{capsOn ? '✓ ' : ''}{tr('Титры', 'Captions')}</button>
+      <button className={'st-sw' + (gfxOn ? ' on' : '')} onClick={tGfx}>{gfxOn ? '✓ ' : ''}{tr('Графика', 'Graphics')}</button>
+      <button className={'st-sw' + (sfxOn ? ' on' : '')} onClick={tSfx}>{sfxOn ? '✓ ' : ''}{tr('Звуки', 'Sounds')}</button>
     </div>
-    <span>{tr('Звуки', 'Sounds')}</span>
-    <button className={'st-sw' + (o.sfx ? ' on' : '')} onClick={() => { set({sfx: !o.sfx}); if (ai) ctx.aiSet({sfxOn: !o.sfx}); }}>{o.sfx ? '✓ ' : ''}{tr('Звуки к сильным словам', 'Sounds on key words')}</button>
-    <span>{tr('Стилизация сцен', 'Scene styling')}</span>
-    <button className={'st-sw' + (o.omni && site ? ' on' : '')} disabled={!site} onClick={() => set({omni: !o.omni})}>{o.omni && site ? '✓ ' : ''}Gemini Omni{site ? '' : tr(' · только на сайте', ' · site only')}</button>
-    <button className="st-ob lime st-aigo" disabled={!!ctx.busy} onClick={() => { onClose(); ctx.aiMontage(o); }}>{ai ? tr('Смонтировать заново', 'Edit again') : tr('Смонтировать', 'Make the edit')}</button>
+    <span>{tr('Стиль', 'Style')}</span>
+    <div className="st-view sm">{[['auto', tr('Авто', 'Auto')], ...Object.values(DSTYLES).map((x) => [x.id, x.n])].map(([id, n]) => <button key={id} className={(ai && des && dst != 'auto' ? des.style == id : dst == id) ? 'on' : ''} onClick={() => pick(id)}>{n}</button>)}</div>
+    <button className="st-ob lime st-aigo" disabled={!!ctx.busy || off} onClick={() => { onClose && onClose(); ctx.aiMontage({...o, omni: !!(LSget('ai_opt', {}) || {}).omni, style: o.caps === false ? 'off' : 'auto'}); }}>{ai ? tr('Смонтировать заново', 'Edit again') : tr('Смонтировать', 'Make the edit')}</button>
+    </>}
+  </div>;
+}
+
+// ===== ПК-раскладка: общие куски =====
+// иконки правок: те же, что в плавающем меню телефона
+const SVG = (d, sw = 2.2) => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>;
+const IC = {
+  undo: SVG(<><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></>),
+  redo: SVG(<><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></>),
+  del: SVG(<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>),
+  smart: SVG(<><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.12 15.88M14.47 14.48L20 20M8.12 8.12L12 12"/></>, 2.1),
+  mic: SVG(<><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></>, 2),
+  play: <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z" fill="currentColor"/></svg>,
+  pause: <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4.2" height="16" rx="1.2" fill="currentColor"/><rect x="13.8" y="4" width="4.2" height="16" rx="1.2" fill="currentColor"/></svg>,
+};
+
+// подписка на кадры плеера: fn(T) вызывается на каждом кадре, React не перерисовывается.
+// Плеер может смениться (новое видео): переподписываемся при перерисовке, без постоянных таймеров
+function useFrame(ctx, fn) {
+  const fr = useRef(fn), at = useRef({p: null, h: null}); fr.current = fn;
+  useEffect(() => { const A = at.current, q = ctx.player.current; if (q === A.p) return; if (A.p && A.h) A.p.removeEventListener('frameupdate', A.h); A.p = q; A.h = null; if (!q || !q.addEventListener) return; A.h = (e) => fr.current(e.detail.frame / ctx.FPS); q.addEventListener('frameupdate', A.h); });
+  useEffect(() => () => { const A = at.current; if (A.p && A.h) A.p.removeEventListener('frameupdate', A.h); }, []);
+}
+
+// строка под видео: пуск/пауза, время, микрофон. Время и значок пуска меняются напрямую в DOM
+function PcBar({ctx, playRef}) {
+  const tRef = useRef(null), bRef = useRef(null), dur = ctx.R.outDur || 0;
+  const txt = (T) => ctx.fmt(T) + ' / ' + ctx.fmt(dur);
+  useFrame(ctx, (T) => { const el = tRef.current; if (el) el.textContent = txt(T); });
+  // значок пуска переключает PlayerBox через onPlaying (он и так следит за плеером)
+  playRef.current = (on) => { const b = bRef.current; if (!b) return; b.classList.toggle('on', on); b.title = on ? tr('Пауза (пробел)', 'Pause (space)') : tr('Пуск (пробел)', 'Play (space)'); };
+  const toggle = () => { const p = ctx.player.current; if (!p) return; p.isPlaying() ? p.pause() : p.play(); };
+  const canMic = !!(window.SpeechRecognition || window.webkitSpeechRecognition) && flag('mic');
+  return <div className="st-pcbar">
+    <button ref={bRef} className="st-pp" onClick={toggle} title={tr('Пуск (пробел)', 'Play (space)')} aria-label={tr('Пуск или пауза', 'Play or pause')}><span className="i-play">{IC.play}</span><span className="i-pause">{IC.pause}</span></button>
+    <span className="st-time" ref={tRef}>{txt(ctx.T)}</span>
+    {canMic ? <><i className="st-sep"/><button className={'st-pmic' + (ctx.rec ? ' rec' : '')} onClick={() => ctx.micMin()} title={tr('Сказать правку голосом', 'Say an edit')} aria-label={tr('Микрофон', 'Microphone')}>{IC.mic}</button></> : null}
+    {ctx.rec || ctx.cmd ? <span className="st-said2">{ctx.cmd || tr('Слушаю…', 'Listening…')}</span> : null}
+  </div>;
+}
+
+// фразы ИИ-монтажа по нынешней ленте: где каждая стоит в ролике и какие куски её составляют.
+// Кусок принадлежит фразе с меткой группы 'ai'+номер, иначе (после ручных резок, склеек, обрезки) той фразе,
+// с отрезком исходника которой он пересекается больше всего (отрезки клипов в исходнике не пересекаются)
+function aiPhrases(S) {
+  const ai = S.ai, a = S.scenes || []; if (!ai || !ai.clips || !ai.words) return [];
+  const offs = []; { let o = 0; a.forEach((p) => { offs.push(o); o += p.e - p.s; }); }
+  const span = ai.clips.map((c) => { const W = ai.words[c.v] || [], w0 = W[c.i0], w1 = W[Math.min(c.i1, W.length - 1)]; return w0 && w1 ? [w0.t0 - 0.15, w1.t1 + 0.15] : null; });
+  const owner = a.map((p) => { const m = p.g && /^ai(\d+)$/.exec(p.g); if (m && ai.clips[+m[1]] && (ai.clips[+m[1]].v || 0) == (p.v || 0)) return +m[1];
+    let best = -1, bo = 0.02; ai.clips.forEach((c, ci) => { const sp = span[ci]; if (!sp || (c.v || 0) != (p.v || 0)) return; const ov = Math.min(p.e, sp[1]) - Math.max(p.s, sp[0]); if (ov > bo) { bo = ov; best = ci; } }); return best; });
+  return ai.clips.map((c, ci) => {
+    const W = ai.words[c.v] || [], fix = {}; (ai.capPh || []).forEach((P) => { if (P.v == c.v && P.fix) Object.entries(P.fix).forEach(([i, t]) => { fix[i] = t; }); });
+    const dr = new Set(c.drop || []); // слова, вырезанные внутри клипа (этап 2а), в текст фразы не идут
+    const txt = []; for (let i = c.i0; i <= c.i1 && i < W.length; i++) { if (dr.has(i)) continue; const t = fix[i] != null ? fix[i] : W[i] && W[i].w; if (t) txt.push(t); }
+    const ks = []; owner.forEach((o, k) => { if (o === ci) ks.push(k); });
+    if (!ks.length) return null;
+    return {ci, text: txt.join(' '), why: c.why || '', ks, T0: offs[ks[0]], d: ks.reduce((x, k) => x + a[k].e - a[k].s, 0)};
+  }).filter(Boolean).sort((x, y) => x.T0 - y.T0);
+}
+
+// правая колонка после ИИ-монтажа: название, итог, фразы. Текущая фраза подсвечивается через DOM.
+// Нажатие на фразу: переход к ней и правка слов её титров (ошибки распознавания), время слов не меняется
+function PhraseList({ctx, bare, head}) {
+  const {S, R} = ctx, list = useMemo(() => aiPhrases(S), [S.ai, S.scenes]), box = useRef(null), cur = useRef(-1), [sel, setSel] = useState(null);
+  // текущая фраза: та, которой принадлежит кусок под бегунком (точно, даже если куски фразы разнесены по ролику)
+  const mark = (T) => { const el = box.current; if (!el) return; const pa = ctx.pieceAt(T), i = pa ? list.findIndex((x) => x.ks.includes(pa.k)) : -1;
+    if (i === cur.current) return; cur.current = i; const rows = el.querySelectorAll('.st-phr');
+    rows.forEach((r, j) => r.classList.toggle('on', j === i));
+    // держим текущую фразу в видимой части списка (только при смене фразы)
+    const r = rows[i]; if (r) { const top = r.offsetTop - el.offsetTop, h = el.clientHeight; if (top < el.scrollTop || top + r.offsetHeight > el.scrollTop + h) el.scrollTo({top: Math.max(0, top - h * 0.3), behavior: 'smooth'}); } };
+  useFrame(ctx, mark);
+  useEffect(() => { cur.current = -1; mark(ctx.Tref.current); });
+  // фразы титров ролика по кускам (с номерами для правки) и к какой фразе монтажа каждая относится
+  const caps = useMemo(() => { const ai = S.ai; if (!ai || !ai.capPh) return []; try { return capsOut(ai.capPh, ai.words, R.segs || []); } catch (e) { return []; } }, [S.ai, R]);
+  const capsOf = (x) => { const a = S.scenes || [], offs = []; let o = 0; a.forEach((p) => { offs.push(o); o += p.e - p.s; }); return caps.map((c, i) => ({c, i})).filter(({c}) => x.ks.some((k) => a[k] && c.T0 >= offs[k] - 0.01 && c.T0 < offs[k] + a[k].e - a[k].s)); };
+  const go = (x) => { const p = ctx.player.current, was = p && p.isPlaying(); ctx.seek(x.T0 + 0.01, was); setSel(x.ci); };
+  const drop = (x) => { const set = new Set(x.ks), left = (S.scenes || []).filter((_, k) => !set.has(k));
+    if (!left.length) { ctx.toast(tr('Это последняя фраза ролика', 'This is the last phrase')); return; }
+    const T = ctx.Tref.current, L = left.reduce((a, p) => a + p.e - p.s, 0);
+    ctx.update((st) => { st.scenes = left; st.scOrder = left.map((_, i) => i); });
+    setTimeout(() => ctx.seek(Math.min(T > x.T0 ? Math.max(x.T0, T - x.d) : T, Math.max(0, L - 0.05))), 0); };
+  const save = (i, el, old) => { const v = el.value.trim().replace(/\s+/g, ' '); if (v && v != old) ctx.capEdit(i, v); else el.value = old; };
+  const n = list.length, nW = tr(n % 10 == 1 && n % 100 != 11 ? 'фраза' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'фразы' : 'фраз', n == 1 ? 'phrase' : 'phrases');
+  return <div className={bare ? 'st-phl bare' : 'st-pcside st-phl'}>
+    {bare ? null : <div className="st-phhead"><b>{S.ai.title || tr('ИИ-монтаж', 'AI edit')}</b><span>{n} {nW} · {Math.round(R.outDur || 0)} {tr('с', 's')}</span>{head}</div>}
+    <div className="st-phbox" ref={box}>
+      {list.map((x, j) => <div key={x.ci} className={'st-phr' + (sel === x.ci ? ' sel' : '')} onClick={() => go(x)} title={tr('Перейти к фразе и поправить слова', 'Go to phrase and fix words')}>
+        <span className="n">{j + 1}</span>
+        <div className="tx"><b>{x.text}</b>{x.why ? <i>{x.why}</i> : null}
+          {sel === x.ci ? <div className="st-caped" onClick={(e) => e.stopPropagation()}>
+            <em>{tr('Титры этой фразы: поправь слова, время не меняется', 'Captions of this phrase: fix words, timing stays')}</em>
+            {capsOf(x).map(({c, i}) => { const old = c.words.map((w) => w.w).join(' '); return <input key={i + ':' + old} defaultValue={old} spellCheck={false} onBlur={(e) => save(i, e.target, old)} onKeyDown={(e) => { if (e.key == 'Enter') e.target.blur(); if (e.key == 'Escape') { e.target.value = old; e.target.blur(); } e.stopPropagation(); }}/>; })}
+          </div> : null}
+        </div>
+        <span className="d">{x.d.toFixed(1)} {tr('с', 's')}</span>
+        <button className="x" onClick={(e) => { e.stopPropagation(); drop(x); }} title={tr('Убрать фразу из ролика', 'Remove phrase')} aria-label={tr('Убрать фразу', 'Remove phrase')}>✕</button>
+      </div>)}
+      {!n ? <div className="st-phempty">{tr('Фраз ИИ-монтажа в ленте не осталось', 'No AI phrases left on the timeline')}</div> : null}
+    </div>
+  </div>;
+}
+
+// ===== блок «Оформление» после монтажа: стиль, выключатели, вставки. Всё мгновенно, без нового вызова Claude =====
+const ITN = {hook: 'Заголовок', num: 'Число', check: 'Чеклист', pills: 'Список', notx: 'Не X, а Y', cmp: 'Сравнение', section: 'Раздел', pause: 'Пауза', name: 'Имя', bars: 'Разбор', slider: 'Ползунок', wave: 'Волна', search: 'Поиск', quote: 'Цитата', icon: 'Иконка'};
+// титры выкл/вкл: при включении возвращается тот вариант, что был выбран до выключения
+const capsToggle = (ai) => ai.capStyle != 'off' ? {capStyle: 'off', capPrev: ai.capStyle} : {capStyle: ai.capPrev && ai.capPrev != 'off' ? ai.capPrev : (TSTYLES[0] || {}).id};
+function DecorPanel({ctx}) {
+  const [omniOpen, setOmniOpen] = useState(false), [omniOn, setOmniOn] = useState(() => !!(LSget('ai_opt', {}) || {}).omni);
+  const site = /duetplay\.app$/.test(location.hostname);
+  const {S} = ctx, ai = S.ai || {}, des = ai.design, [gone, setGone] = useState(null);
+  const D = ctx.capsRef.current && ctx.capsRef.current.caps && ctx.capsRef.current.caps.decor;
+  const ins = useMemo(() => (D ? decorLive(D).inserts : []).filter((x) => x.k != null), [D]);
+  const checks = useMemo(() => { try { return ctx.aiChecks ? ctx.aiChecks() : []; } catch (e) { return []; } }, [D]);
+  useEffect(() => { if (!gone) return; const t = setTimeout(() => setGone(null), 6000); return () => clearTimeout(t); }, [gone]);
+  if (!des) return <div className="st-phempty">{tr('Этот монтаж сделан без оформления', 'This edit has no design layer')}</div>;
+  const capsOn = ai.capStyle != 'off', gfxOn = !ai.gfxOff, sfxOn = ai.sfxOn !== false;
+  const del = (x) => { if (x.k >= 0) ctx.delInsert(x.k); else ctx.aiSet({design: {...des, title: {...(des.title || {}), off: true}}}); setGone({t: ITN[x.type] || x.type}); };
+  const bad = checks.filter((c) => !c.ok);
+  return <div className="st-dz">
+    <span className="st-dzl">{tr('Стиль', 'Style')}</span>
+    <div className="st-view sm st-dzst">{Object.values(DSTYLES).map((x) => <button key={x.id} className={des.style == x.id ? 'on' : ''} onClick={() => ctx.aiSet({design: {...des, style: x.id}})}>{x.n}</button>)}</div>
+    <div className="st-dzsw">
+      <button className={'st-sw' + (capsOn ? ' on' : '')} onClick={() => ctx.aiSet(capsToggle(ai))}>{capsOn ? '✓ ' : ''}{tr('Титры', 'Captions')}</button>
+      <button className={'st-sw' + (gfxOn ? ' on' : '')} onClick={() => ctx.aiSet({gfxOff: gfxOn})}>{gfxOn ? '✓ ' : ''}{tr('Графика', 'Graphics')}</button>
+      <button className={'st-sw' + (sfxOn ? ' on' : '')} onClick={() => ctx.aiSet({sfxOn: !sfxOn})}>{sfxOn ? '✓ ' : ''}{tr('Звуки', 'Sounds')}</button>
+    </div>
+    <span className="st-dzl">{tr('Стиль титров', 'Caption style')}</span>
+    <div className="st-dzcap">{[{id: '', n: tr('Как в оформлении', 'Match design')}, ...TSTYLES].map((x) => { const on = x.id ? ai.capOwn && (capsOn ? ai.capStyle : ai.capPrev) == x.id : !ai.capOwn;
+      return <button key={x.id || 'des'} className={'st-sw' + (on ? ' on' : '')} style={x.id ? {fontFamily: FONT_OF[x.id] + ',Inter,sans-serif', fontStyle: x.id == 'cinema' ? 'italic' : 'normal'} : null}
+        onClick={() => ctx.aiSet(x.id ? (capsOn ? {capOwn: true, capStyle: x.id} : {capOwn: true, capPrev: x.id}) : {capOwn: false})}>{x.n}</button>; })}</div>
+    <span className="st-dzl">{tr('Вставки', 'Inserts')}{gfxOn ? ' · ' + ins.length : ''}</span>
+    {gone ? <div className="st-dzgone">{gone.t}: {tr('убрано', 'removed')}<button onClick={() => { ctx.undo(); setGone(null); }}>↩ {tr('Вернуть', 'Undo')}</button></div> : null}
+    {!gfxOn ? <div className="st-phempty">{tr('Графика выключена', 'Graphics are off')}</div> : !ins.length ? <div className="st-phempty">{tr('Вставок нет', 'No inserts')}</div> :
+      <div className="st-dzins">{ins.map((x) => <div key={x.k + ':' + x.type} className="st-dzi" onClick={() => ctx.seek(Math.min((ctx.R.outDur || 1) - 0.05, x.t + Math.min(0.6, x.d / 2)))} title={tr('Перейти к вставке', 'Go to insert')}>
+        <span className="tm">{ctx.fmt(x.t)}</span><span className="ty">{ITN[x.type] || x.type}</span><span className="tx">{x.text}</span>
+        <button className="x" onClick={(e) => { e.stopPropagation(); del(x); }} title={tr('Убрать вставку', 'Remove insert')} aria-label={tr('Убрать вставку', 'Remove insert')}>✕</button>
+      </div>)}</div>}
+    {checks.length ? <div className={'st-dzck' + (bad.length ? ' bad' : '')}>{bad.length ? '✕ ' + bad.map((c) => c.name).join('; ') : '✓ ' + tr('Проверки кодом: все ' + checks.length + ' пройдены', 'Code checks: all ' + checks.length + ' passed')}</div> : null}
+    <button className={'st-dzomh' + (omniOpen ? ' on' : '')} onClick={() => setOmniOpen(!omniOpen)}>{tr('Стилизация сцен (Gemini Omni)', 'Scene styling (Gemini Omni)')}<i>{omniOpen ? '▴' : '▾'}</i></button>
+    {omniOpen ? <div className="st-dzom">
+      <div className="st-phempty" style={{padding: '2px 2px 4px', textAlign: 'left'}}>{(ai.omni || []).length ? tr('Стилизовано сцен: ', 'Styled scenes: ') + ai.omni.length + '. ' : ''}{tr('Gemini перерисует до 3 сцен в стиле по смыслу ролика, при монтаже.', 'Gemini restyles up to 3 scenes during the edit.')}</div>
+      <button className={'st-sw' + (omniOn && site ? ' on' : '')} disabled={!site} onClick={() => { const n = !omniOn; setOmniOn(n); LSset('ai_opt', {...(LSget('ai_opt', {}) || {}), omni: n}); }}>{omniOn && site ? '✓ ' : ''}Gemini Omni{site ? '' : tr(' · только на сайте', ' · site only')}</button>
+      {site && omniOn ? <button className="st-ob lime st-dzomgo" disabled={!!ctx.busy} onClick={() => ctx.aiMontage({...(LSget('ai_opt', {}) || {}), omni: true})}>{tr('Смонтировать заново со стилизацией', 'Re-edit with styling')}</button> : null}
+    </div> : null}
+  </div>;
+}
+// правая колонка ПК после монтажа: вкладки «Фразы» и «Оформление»
+function ResultPanel({ctx}) {
+  const [tab, setTab] = useState(() => LSget('st_rtab', 'phr')), set = (k) => { setTab(k); LSset('st_rtab', k); };
+  const tabs = <div className="st-rtabs">{[['phr', tr('Фразы', 'Phrases')], ['dz', tr('Оформление', 'Design')]].map(([k, l]) => <button key={k} className={tab == k ? 'on' : ''} onClick={() => set(k)}>{l}</button>)}</div>;
+  if (tab == 'dz') { const {S, R} = ctx; return <div className="st-pcside st-phl"><div className="st-phhead"><b>{S.ai.title || tr('ИИ-монтаж', 'AI edit')}</b><span>{Math.round(R.outDur || 0)} {tr('с', 's')}</span>{tabs}</div><div className="st-phbox"><DecorPanel ctx={ctx}/></div></div>; }
+  return <PhraseList ctx={ctx} head={tabs}/>;
+}
+
+// ===== живой экран ИИ-монтажа: холст aiviz.js на настоящих данных ctx.aiLive; существует только пока идёт монтаж =====
+function AiViz({ctx, acc, overlay, tail}) {
+  const ref = useRef(null), cx = useRef(ctx), ac = useRef(acc); cx.current = ctx; ac.current = acc;
+  useEffect(() => { const v = mountAiViz(ref.current, {get: () => cx.current.aiLive && cx.current.aiLive.current, info: () => ({durs: (cx.current.S.vids || []).map((x) => x.dur), p: cx.current.busy ? cx.current.busy.p : null, dstyle: (LSget('ai_opt', {}) || {}).dstyle}), acc: () => ac.current}); return () => v.destroy(); }, []);
+  return <div className={'st-viz' + (overlay ? ' ov' : '') + (tail ? ' tail' : '')}><canvas ref={ref}/></div>;
+}
+
+// правая колонка во время процесса. Обёртка: заголовок этапа, подпись, процент; внутри любое содержимое (сейчас холст процесса)
+function ProcessPanel({busy, children}) {
+  const pct = Math.round((busy.p || 0) * 100);
+  return <div className="st-pcside st-proc">
+    <div className="st-prochead"><b>{busy.t}</b><span>{String(busy.s || '').replace(/^\d+% · /, '') || ' '}</span>
+      <div className="st-procbar"><i style={{width: Math.max(2, pct) + '%'}}/><em>{pct}%</em></div></div>
+    <div className="st-procbody">{children}</div>
   </div>;
 }
 
@@ -612,8 +804,12 @@ export default function Studio({ctx}) {
   const [pSel, setPSel] = useState(null), [leaving, setLeaving] = useState(false), [fxAct, setFxAct] = useState(false), [hid, setHid] = useState(false), [hint, setHint] = useState(false), [pFocus, setPFocus] = useState(false), swipeRef = useRef(null), collapseRef = useRef(null), zoomRef = useRef(null), gpts = useRef(new Map()), gpinch = useRef(null), [gear, setGear] = useState(false), [tst, setTst] = useState(false), [bres, setBres] = useState(null), swallow = useRef(false);
   // боковое меню: тянуть вверх-вниз, а влево или вправо, чтобы перенести на другой край
   const [fpos, setFpos] = useState(() => { try { return JSON.parse(localStorage.getItem('float_pos')) || {side: 'r', y: 0.5}; } catch (e) { return {side: 'r', y: 0.5}; } }), fdrag = useRef(false);
-  const [aiOpen, setAiOpen] = useState(false);
-  const floatAct = (k) => { if (k == 'ai') { setAiOpen((x) => !x); return; } if (k == 'undo') ctx.undo(); else if (k == 'redo') ctx.redo(); else if (k == 'del') { const a = S.scenes || []; const kk = pSel != null && a[pSel] ? pSel : (ctx.pieceAt(ctx.T) || {}).k; if (kk != null) { setPSel(null); ctx.delPiece(kk); } } else if (k == 'smart') ctx.smartCut(); };
+  const [aiOpen, setAiOpen] = useState(false), playIc = useRef(() => {});
+  // пробел = пуск/пауза (кроме полей ввода); кнопку с фокусом снимаем, чтобы пробел не нажал её второй раз
+  useEffect(() => { const kd = (e) => { if (e.code != 'Space' && e.key != ' ') return; const t = e.target, tg = t && t.tagName; if (tg == 'INPUT' || tg == 'TEXTAREA' || tg == 'SELECT' || (t && t.isContentEditable) || e.repeat) return;
+      const p = ctx.player.current; if (!p || !ctx.S.src) return; e.preventDefault(); if (tg == 'BUTTON') t.blur(); p.isPlaying() ? p.pause() : p.play(); };
+    window.addEventListener('keydown', kd); return () => window.removeEventListener('keydown', kd); });
+  const floatAct = (k) => { if (k == 'undo') ctx.undo(); else if (k == 'redo') ctx.redo(); else if (k == 'del') { const a = S.scenes || []; const kk = pSel != null && a[pSel] ? pSel : (ctx.pieceAt(ctx.T) || {}).k; if (kk != null) { setPSel(null); ctx.delPiece(kk); } } else if (k == 'smart') ctx.smartCut(); };
   const floatDown = (e) => { e.preventDefault(); const el = e.currentTarget, area = el.parentNode, ar = area.getBoundingClientRect(), x0 = PX(e), y0 = PY(e), p0 = fpos; let moved = false, cur = p0; fdrag.current = false;
     const H = ROT ? ar.width : ar.height, W2 = ROT ? ar.height : ar.width, ax = ROT ? ar.top : ar.left;
     const mv = (ev) => { const dx = PX(ev) - x0, dy = PY(ev) - y0; if (!moved && Math.hypot(dx, dy) > 6) { moved = true; fdrag.current = true; } if (!moved) return; ev.preventDefault();
@@ -649,6 +845,13 @@ export default function Studio({ctx}) {
   const pcAuto = vw.w >= 1000 && vw.w > vw.h * 1.15;
   const pc = view == 'pc' || (view == 'auto' && pcAuto);
   const B = ctx.busy;
+  // живой экран ИИ-монтажа: пока идёт монтаж и ещё 1,8 с после успешного конца (дорисовать раскладку оформления, пришедшую последней)
+  // хвост считается прямо при отрисовке, чтобы холст не пересоздавался в момент конца монтажа
+  const aiBusy = !!(B && B.k == 'ai'), aiEnd = useRef(0), [, kickTail] = useState(0);
+  if (aiBusy) aiEnd.current = -1; else if (aiEnd.current === -1) { const L = ctx.aiLive && ctx.aiLive.current; aiEnd.current = L && L.stage && L.stage.id == 'done' ? performance.now() : 0; }
+  const vizTail = !aiBusy && aiEnd.current > 0 && performance.now() - aiEnd.current < 1800;
+  useEffect(() => { if (!vizTail) return; const t = setTimeout(() => kickTail((x) => x + 1), Math.max(20, 1820 - (performance.now() - aiEnd.current))); return () => clearTimeout(t); }, [vizTail]);
+  const vizOn = aiBusy || vizTail;
   const kind = B ? (B.k || (/MP4/.test(B.t) ? 'export' : /графи|Claude|DeepSeek/.test(B.t) ? 'design' : /Gemini|кадр|звук/i.test(B.t) ? 'analyze' : 'think')) : null;
   const elapsed = B && B.t0 ? (performance.now() - B.t0) / 1000 : null;
   // что рисует холст: событие важнее процесса
@@ -704,7 +907,62 @@ export default function Studio({ctx}) {
     // свернуть интерфейс: потянуть подпись ленты вниз; вернуть: полоска снизу
     const pull = (e, open) => { const y0 = PY(e); let done = false; const mv = (ev) => { const dy = PY(ev) - y0; if (!done && (open ? dy < -18 : dy > 30)) { done = true; setHid(!open); } }; const up = (ev) => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); if (open && !done) setHid(false); }; window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); };
     const tog = <div className="st-view sm">{[['pc', tr('ПК', 'PC')], ['mobile', tr('Телефон', 'Phone')]].map(([k, l]) => <button key={k} className={(k == 'pc') == pc ? 'on' : ''} onClick={() => { setView(k); LSset('video_view', k); }}>{l}</button>)}</div>;
-    return <div className="st min" style={{'--acc': acc, '--accr': [1, 3, 5].map((i) => parseInt(acc.slice(i, i + 2), 16)).join(',')}}
+    // настройки (одинаковые на ПК и телефоне)
+    const setBox = <div className="st-set" onPointerDown={(e) => e.stopPropagation()}>
+      <span>{tr('Вид', 'View')}</span>{tog}
+      <span>{tr('Подсказки', 'Hints')}</span><button className="st-sw" onClick={() => setPref({hints: !hints})}>{hints ? tr('Скрыть подсказки', 'Hide hints') : tr('Показать подсказки', 'Show hints')}</button>
+      <span>{tr('Цвет', 'Color')}</span><div className="st-cols">{ACCS.map((c) => <button key={c} className={acc == c ? 'on' : ''} style={{background: c}} onClick={() => setPref({acc: c})}/>)}</div>
+      <span>{tr('Монтаж', 'Editing')}</span>
+      <button className={'st-sw' + (prefs.autoSplit !== false ? ' on' : '')} onClick={() => setPref({autoSplit: prefs.autoSplit === false})}>{prefs.autoSplit !== false ? '✓ ' : ''}{tr('Раскладывать на сцены сам', 'Auto split into scenes')}</button>
+      <button className={'st-sw' + (prefs.joinAny ? ' on' : '')} onClick={() => setPref({joinAny: !prefs.joinAny})}>{prefs.joinAny ? '✓ ' : ''}{tr('Склеивать разные сцены', 'Join different scenes')}</button>
+      <span>{tr('Язык', 'Language')}</span><div className="st-view sm">{[['ru', 'Русский'], ['en', 'English']].map(([k, l]) => <button key={k} className={lang() == k ? 'on' : ''} onClick={() => setPref({lang: k})}>{l}</button>)}</div>
+    </div>;
+    const rootStyle = {'--acc': acc, '--accr': [1, 3, 5].map((i) => parseInt(acc.slice(i, i + 2), 16)).join(',')};
+    const expBox = ER ? <div className="st-exp" onClick={() => ctx.setExportRes(null)}><div onClick={(e) => e.stopPropagation()}>
+        <b>{tr('Готово', 'Done')}: {ER.name} · {(ER.blob.size / 1e6).toFixed(1)} МБ</b>
+        <video src={ER.url + '#t=0.05'} poster={ER.poster || undefined} preload="metadata" controls playsInline/>
+        <div className="row"><button className="lime" onClick={share}>{tr('Сохранить', 'Save')}</button><button onClick={() => ctx.setExportRes(null)}>{tr('Закрыть', 'Close')}</button></div>
+      </div></div> : null;
+    const pieceSel = pSel != null && (S.scenes || [])[pSel];
+
+    // ===== ПК на широком экране: колонка функций слева, плеер по центру, фразы или процесс справа, лента снизу =====
+    if (pc && !ROT && vw.w >= 1000 && vw.w > vw.h) {
+      const proc = vizOn || (B && B.k == 'export'), side = proc || (S.src && S.ai); ctx.wide = true;
+      return <div className={'st min pcw' + (side ? ' side' : '')} style={rootStyle}
+        onPointerDownCapture={(e) => { if (gear && !(e.target.closest && e.target.closest('.st-set, .st-gear'))) { e.stopPropagation(); e.preventDefault(); swallow.current = true; setGear(false); } }}
+        onClickCapture={(e) => { if (swallow.current) { swallow.current = false; e.stopPropagation(); e.preventDefault(); } }}>
+        <aside className="st-pcl">
+          <div className="st-logo">Video</div>
+          <button className="st-ob lime st-add" onClick={() => ctx.fileRef.current && ctx.fileRef.current.click()}>＋ {tr('Добавить видео', 'Add video')}</button>
+          <AiSheet ctx={ctx} inline off={!S.src}/>
+          <div className="st-pcfoot">
+            {flag('export') ? <button className="st-ob st-pcexp" onClick={() => (pieceSel ? ctx.exportPiece(pSel) : ctx.exportMp4())} disabled={!!B || !S.src} title={pieceSel ? tr('Сохранится только выделенный кусок', 'Only the selected piece will be saved') : ''}>⬇ {pieceSel ? tr('Экспорт куска', 'Export piece') : tr('Экспорт MP4', 'Export MP4')}{pieceSel ? <i className="st-dot"/> : null}</button> : null}
+            <div className="st-pcrow">
+              <div style={{position: 'relative'}}><button className={'st-gear' + (gear ? ' on' : '')} onClick={() => { setGear(!gear); setTst(false); }} title={tr('Настройки', 'Settings')}>⚙</button>{gear ? setBox : null}</div>
+              {tog}
+            </div>
+          </div>
+        </aside>
+        <main className="st-pcc">
+          <PlayerBox ctx={ctx} bare noMic sel={pFocus ? pSel : null} swipeRef={swipeRef} onCollapse={pFocus ? () => collapseRef.current && collapseRef.current() : null} onPlaying={(on) => playIc.current(on)} under={<PcBar ctx={ctx} playRef={playIc}/>} reserve={54}/>
+          {ctx.toastS && ctx.toastS.on ? <div className="st-note">{ctx.toastS.t}</div> : null}
+          {fastMsg ? <div className="st-note" style={ctx.toastS && ctx.toastS.on ? {transform: 'translate(-50%, -36px)'} : null}>{fastMsg}</div> : null}
+        </main>
+        {vizOn ? <div className="st-pcside st-proc"><AiViz ctx={ctx} acc={acc}/></div> : proc ? <ProcessPanel busy={B}>{flag('fx') ? <FxStage ctx={ctx} proc/> : null}</ProcessPanel> : side ? <ResultPanel ctx={ctx}/> : null}
+        {S.src && flag('strip') ? <section className="st-pcb">
+          <div className="st-pctools">
+            <button onClick={() => floatAct('undo')} title={tr('Отменить', 'Undo')} aria-label={tr('Отменить', 'Undo')}>{IC.undo}</button>
+            <button onClick={() => floatAct('redo')} title={tr('Повторить', 'Redo')} aria-label={tr('Повторить', 'Redo')}>{IC.redo}</button>
+            <button onClick={() => floatAct('del')} title={tr('Удалить кусок (выделенный или под бегунком)', 'Delete piece (selected or under playhead)')} aria-label={tr('Удалить', 'Delete')}>{IC.del}</button>
+            <button onClick={() => floatAct('smart')} title={tr('Умный разрез: резать по ближайшей смене кадра', 'Smart cut at the nearest shot change')} aria-label={tr('Умный разрез', 'Smart cut')}>{IC.smart}</button>
+          </div>
+          <MinStrip ctx={ctx} sel={pSel} setSel={setPSel} leaving={leaving} onPull={() => {}} onFocus={setPFocus} collapseRef={collapseRef} zoomRef={zoomRef}/>
+        </section> : null}
+        {expBox}
+        {common}
+      </div>;
+    }
+    return <div className="st min" style={rootStyle}
       onPointerDownCapture={(e) => { if ((gear || tst || aiOpen) && !(e.target.closest && e.target.closest('.st-set, .st-gear, .st-float'))) { e.stopPropagation(); e.preventDefault(); swallow.current = true; setGear(false); setTst(false); setAiOpen(false); return; }
         // два пальца в любом месте экрана: растянуть или сжать ленту
         gpts.current.set(e.pointerId, PX(e)); const done = (ev) => { gpts.current.delete(ev.pointerId); if (gpts.current.size < 2) { window.removeEventListener('pointermove', gmv, true); if (!gpts.current.size) { window.removeEventListener('pointerup', done, true); window.removeEventListener('pointercancel', done, true); setTimeout(() => { if (!gpts.current.size) { gpinch.current = null; window.__pinch = false; } }, 60); } } };
@@ -713,18 +971,18 @@ export default function Studio({ctx}) {
         if (gpts.current.size == 2 && zoomRef.current) { const v = [...gpts.current.values()]; gpinch.current = {d: Math.max(20, Math.abs(v[0] - v[1])), z: zoomRef.current.z(), ax: zoomRef.current.ax((v[0] + v[1]) / 2)}; window.__pinch = true; window.addEventListener('pointermove', gmv, {capture: true, passive: false}); e.stopPropagation(); } }}
       onClickCapture={(e) => { if (swallow.current) { swallow.current = false; e.stopPropagation(); e.preventDefault(); } }}
       onPointerDown={(e) => { if (e.target === e.currentTarget && S.src && swipeRef.current) swipeRef.current(e); }}>
-      <div className={'st-area' + (pc ? ' soft' : '') + (fxAct ? ' fxon' : '') + (hid ? ' hid' : '') + (ROT ? ' rot' : '')} style={{width: AW, height: AH, flex: 'none'}}>
+      <div className={'st-area' + (pc ? ' soft' : '') + (fxAct || vizOn ? ' fxon' : '') + (hid ? ' hid' : '') + (ROT ? ' rot' : '')} style={{width: AW, height: AH, flex: 'none'}}>
         <div className="st-zoom"><PlayerBox ctx={ctx} bare sel={pFocus ? pSel : null} onHide={(h) => S.src && setHid(h)} swipeRef={swipeRef} onCollapse={pFocus ? () => collapseRef.current && collapseRef.current() : null}/></div>
         {S.src && flag('strip') ? <MinStrip ctx={ctx} sel={pSel} setSel={setPSel} leaving={leaving} onPull={(e) => pull(e, false)} onFocus={setPFocus} collapseRef={collapseRef} zoomRef={zoomRef}/> : null}
         {S.src && flag('strip') ? X10(<MinStrip ctx={ctx} sel={pSel} setSel={() => {}} leaving={leaving}/>, 'sx') : null}
         <div className={'st-tools' + (pc ? '' : ' ph')}>
           {S.src ? <div className="row">
             <button className="st-ob lime" onClick={() => ctx.fileRef.current && ctx.fileRef.current.click()}>＋ {pc ? tr('Добавить видео', 'Add video') : tr('Видео', 'Video')}</button>
+            <button className={'st-ob st-aib' + (aiOpen ? ' on' : '')} onClick={() => { setAiOpen((x) => !x); setGear(false); }}>{tr('ИИ-монтаж', 'AI edit')}</button>
             {flag('export') ? <button className="st-ob" onClick={() => (pSel != null && (S.scenes || [])[pSel] ? ctx.exportPiece(pSel) : ctx.exportMp4())} disabled={!!B}>⬇ {pc ? tr('Экспорт MP4', 'Export MP4') : 'MP4'}{pSel != null && (S.scenes || [])[pSel] ? <i className="st-dot" title={tr('Только выделенный кусок', 'Selected piece only')}/> : null}</button> : null}{flag('export') ? X10(<button className="st-ob">⬇ MP4</button>, 'ex') : null}
           </div> : null}
         </div>
         {S.src && flag('menu') ? <div className={'st-float' + (fpos.side == 'l' ? ' l' : '')} style={{top: (fpos.y * 100) + '%'}} onPointerDown={floatDown} onClickCapture={(e) => { e.stopPropagation(); e.preventDefault(); }}>
-          <button data-act="ai" className={aiOpen ? 'on' : ''} title={tr('ИИ-монтаж', 'AI edit')}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l1.8 4.6L18.5 9.5l-4.7 1.9L12 16l-1.8-4.6L5.5 9.5l4.7-1.9z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg></button>
           <button data-act="undo" title={tr('Отменить', 'Undo')}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
           <button data-act="redo" title={tr('Повторить', 'Redo')}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
           <button data-act="del" title={tr('Удалить', 'Delete')}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
@@ -738,27 +996,16 @@ export default function Studio({ctx}) {
         </div>, 'fx_') : null}
         <div className="st-togr" style={{display: 'flex', gap: 6, alignItems: 'flex-start'}}>
           <div style={{position: 'relative'}}><button className={'st-gear' + (gear ? ' on' : '')} onClick={() => { setGear(!gear); setTst(false); }} title={tr('Настройки', 'Settings')}>⚙</button>
-          {gear ? <div className="st-set" onPointerDown={(e) => e.stopPropagation()}>
-            <span>{tr('Вид', 'View')}</span>{tog}
-            <span>{tr('Подсказки', 'Hints')}</span><button className="st-sw" onClick={() => setPref({hints: !hints})}>{hints ? tr('Скрыть подсказки', 'Hide hints') : tr('Показать подсказки', 'Show hints')}</button>
-            <span>{tr('Цвет', 'Color')}</span><div className="st-cols">{ACCS.map((c) => <button key={c} className={acc == c ? 'on' : ''} style={{background: c}} onClick={() => setPref({acc: c})}/>)}</div>
-            <span>{tr('Монтаж', 'Editing')}</span>
-            <button className={'st-sw' + (prefs.autoSplit !== false ? ' on' : '')} onClick={() => setPref({autoSplit: prefs.autoSplit === false})}>{prefs.autoSplit !== false ? '✓ ' : ''}{tr('Раскладывать на сцены сам', 'Auto split into scenes')}</button>
-            <button className={'st-sw' + (prefs.joinAny ? ' on' : '')} onClick={() => setPref({joinAny: !prefs.joinAny})}>{prefs.joinAny ? '✓ ' : ''}{tr('Склеивать разные сцены', 'Join different scenes')}</button>
-            <span>{tr('Язык', 'Language')}</span><div className="st-view sm">{[['ru', 'Русский'], ['en', 'English']].map(([k, l]) => <button key={k} className={lang() == k ? 'on' : ''} onClick={() => setPref({lang: k})}>{l}</button>)}</div>
-          </div> : null}</div></div>
-        {S.src && aiOpen ? <AiSheet ctx={ctx} onClose={() => setAiOpen(false)}/> : null}
+          {gear ? setBox : null}</div></div>
+        {S.src && aiOpen ? <><div className="st-dim"/><AiSheet ctx={ctx} onClose={() => setAiOpen(false)}/></> : null}
         {S.src && hid && hint && hints ? <div className="st-hint"><span className="ar">↑</span>{tr('Свайп вверх: вернуть', 'Swipe up to return')}</div> : null}
         {ctx.toastS && ctx.toastS.on ? <div className={'st-note' + (hid ? ' low' : '')}>{ctx.toastS.t}</div> : null}
         {fastMsg ? <div className={'st-note' + (hid ? ' low' : '')} style={ctx.toastS && ctx.toastS.on ? {transform: 'translate(-50%, -36px)'} : null}>{fastMsg}</div> : null}
         {S.src && flag('fx') ? <FxStage ctx={ctx} onActive={setFxAct}/> : null}
+        {S.src && vizOn ? <AiViz ctx={ctx} acc={acc} overlay tail={vizTail}/> : null}
         {S.src && flag('fx') ? X10(<FxStage ctx={ctx} onActive={() => {}}/>, 'ax') : null}
       </div>
-      {ER ? <div className="st-exp" onClick={() => ctx.setExportRes(null)}><div onClick={(e) => e.stopPropagation()}>
-        <b>{tr('Готово', 'Done')}: {ER.name} · {(ER.blob.size / 1e6).toFixed(1)} МБ</b>
-        <video src={ER.url + '#t=0.05'} poster={ER.poster || undefined} preload="metadata" controls playsInline/>
-        <div className="row"><button className="lime" onClick={share}>{tr('Сохранить', 'Save')}</button><button onClick={() => ctx.setExportRes(null)}>{tr('Закрыть', 'Close')}</button></div>
-      </div></div> : null}
+      {expBox}
       {common}
     </div>;
   }

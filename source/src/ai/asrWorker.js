@@ -50,13 +50,23 @@ async function load(progress) {
   return asr;
 }
 
+// окна по 30 с, разрезанные по паузам (их считает главный поток): слова каждого окна отправляются сразу,
+// так экран может показывать распознанное по мере работы, а прогресс настоящий (доля готовых окон)
 self.onmessage = async (ev) => {
-  const {id, pcm, lang} = ev.data || {};
+  const {id, pcm, lang, wins, rate = 16000} = ev.data || {};
   try {
     const p = await load((x) => { if (x && x.status === 'progress' && x.total) self.postMessage({id, stage: 'load', p: x.loaded / x.total}); });
     self.postMessage({id, stage: 'run', p: 0});
-    const out = await p(pcm, {language: lang || 'russian', task: 'transcribe', return_timestamps: 'word', chunk_length_s: 30, stride_length_s: 5});
-    const words = (out.chunks || []).map((c) => ({w: (c.text || '').trim(), t0: c.timestamp[0], t1: c.timestamp[1] == null ? c.timestamp[0] + 0.3 : c.timestamp[1]})).filter((x) => x.w);
-    self.postMessage({id, done: true, words, text: out.text});
+    const W = wins && wins.length ? wins : [[0, pcm.length / rate]];
+    const all = []; let text = '';
+    for (let k = 0; k < W.length; k++) {
+      const [a, b] = W[k], sub = pcm.subarray(Math.floor(a * rate), Math.min(pcm.length, Math.ceil(b * rate)));
+      const big = b - a > 30.5;
+      const out = await p(sub, {language: lang || 'russian', task: 'transcribe', return_timestamps: 'word', ...(big ? {chunk_length_s: 30, stride_length_s: 5} : {})});
+      const words = (out.chunks || []).map((c) => ({w: (c.text || '').trim(), t0: a + c.timestamp[0], t1: a + (c.timestamp[1] == null ? c.timestamp[0] + 0.3 : c.timestamp[1])})).filter((x) => x.w && x.t0 < b + 0.05);
+      all.push(...words); text += (text ? ' ' : '') + (out.text || '').trim();
+      self.postMessage({id, stage: 'run', p: (k + 1) / W.length, part: words});
+    }
+    self.postMessage({id, done: true, words: all, text});
   } catch (e) { self.postMessage({id, error: String(e && e.message || e)}); }
 };

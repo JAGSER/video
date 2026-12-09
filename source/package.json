@@ -14,6 +14,7 @@
     "@remotion/media": "^4.0.544",
     "@remotion/player": "^4.0.544",
     "@remotion/web-renderer": "^4.0.544",
+    "@vladmandic/face-api": "^1.7.15",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "remotion": "^4.0.544"
