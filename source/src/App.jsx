@@ -218,9 +218,10 @@ export default function App() {
   // HEVC с айфона в Chrome на многих ПК не декодируется: тогда vid.bad = {codec}, ИИ-монтаж не запускается
   async function decodeCheck(file, meta, thumb) {
     let codec = null, can = true;
-    try { const input = new Input({source: new BlobSource(file), formats: ALL_FORMATS}); const trk = await input.getPrimaryVideoTrack(); if (!trk) return {codec: null, why: 'novideo'}; codec = trk.codec; can = await trk.canDecode(); } catch (e) { can = false; }
-    if (meta.vw > 0 && thumb && thumb.width > 0 && can) return null;
-    return {codec: codec || '', why: !meta.vw || !thumb || !thumb.width ? 'play' : 'decode'};
+    try { const input = new Input({source: new BlobSource(file), formats: ALL_FORMATS}); const trk = await input.getPrimaryVideoTrack(); if (!trk) return {codec: null, why: 'novideo'}; codec = trk.codec; can = await trk.canDecode(); } catch (e) { can = true; } // файл не разобрался: это не признак неподдержки
+    // долгий первый кадр превью (на слабом ПК 6-8 с) не значит, что видео не показывается: плохое только без картинки в <video> или без декодера кадров
+    if (meta.vw > 0 && can) return null;
+    return {codec: codec || '', why: !meta.vw ? 'play' : 'decode'};
   }
   async function loadVideo(file, append) {
     const fd = {lab: '', main: true, imgs: []}; fxE('load', fd);
